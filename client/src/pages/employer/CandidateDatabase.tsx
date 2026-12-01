@@ -2130,7 +2130,7 @@ export default function CandidateDatabase() {
                       <div className="flex items-center justify-between gap-2">
                         <div>
                           <span className="text-[10px] font-bold text-red-500 uppercase tracking-wider block">
-                            Applied Position (Database / Import)
+                            Applied Position
                           </span>
                           <span className="text-sm font-bold text-slate-900">
                             {selectedCandidate.jobAppliedFor}
