@@ -437,11 +437,63 @@ const DEFAULT_CANDIDATES: CandidateRecord[] = [
   },
 ]
 
+const PAGE_FETCH_SIZE = 500
+
+function mapApiCandidatesToRecords(apiCandidates: any[]): CandidateRecord[] {
+  return apiCandidates.map((c: any) => ({
+    id: c.id,
+    firstName: c.firstName,
+    lastName: c.lastName,
+    headline: c.headline || 'Active Job Seeker',
+    currentLocation: c.currentLocation || 'Guwahati, Assam',
+    educationLevel: c.educationLevel || 'Graduate / Diploma',
+    highestDegree: c.highestDegree || 'B.A',
+    totalExperience: c.totalExperience ?? 2,
+    gender: c.gender || 'Not specified',
+    profilePhoto: c.profilePhoto,
+    resumeFile: c.resumeFile,
+    resumeFileName: c.resumeFileName,
+    email: c.email || 'ca***@example.com',
+    realEmail: c.realEmail || c.email || 'candidate@example.com',
+    phone: c.phone || '📱 -',
+    realPhone: c.realPhone || c.phone || '+91 98765 43210',
+    activeUntil: '2027-08-30',
+    priorityTier: (c.firstName === 'Priya' || c.firstName === 'Bikash' ? 'PREMIUM' : 'BASIC') as any,
+    interviewPool: true,
+    isVerifiedResume: Boolean(c.resumeFile || c.resumeFileName),
+    isUnlocked: Boolean(c.isUnlocked),
+    skills: c.candidateSkills?.map((cs: any) => cs.skill?.name || cs.name) || [
+      'Professional Communications',
+      'Job Search Readiness',
+      'Industry Domain',
+    ],
+    currentRole: c.currentRole || null,
+    currentCompany: c.currentCompany || null,
+    college: c.college || null,
+    currentSalary: c.currentSalary ?? null,
+    expectedSalaryMin: c.expectedSalaryMin ?? null,
+    noticePeriod: c.noticePeriod || null,
+    preferredLocations: c.preferredLocations || null,
+    summary: c.summary || null,
+    dateOfBirth: c.dateOfBirth || null,
+    jobAppliedFor: c.jobAppliedFor || null,
+    appliedJobs: Array.isArray(c.appliedJobs) ? c.appliedJobs : [],
+    education: Array.isArray(c.education) ? c.education : [],
+    experience: Array.isArray(c.experience) ? c.experience : [],
+    certifications: Array.isArray(c.certifications) ? c.certifications : [],
+    languages: Array.isArray(c.languages) ? c.languages : [],
+    updatedAt: c.updatedAt || new Date().toISOString(),
+    createdAt: c.createdAt || new Date().toISOString(),
+  }))
+}
+
 export default function CandidateDatabase() {
   const { educationLevels, highestDegrees } = useEducationMaster()
   const [adminLocations, setAdminLocations] = useState<{ id: string; city: string; state: string }[]>([])
   const [candidates, setCandidates] = useState<CandidateRecord[]>(DEFAULT_CANDIDATES)
   const [loading, setLoading] = useState(false)
+  const [loadingMoreProfiles, setLoadingMoreProfiles] = useState(false)
+  const [totalDbProfiles, setTotalDbProfiles] = useState<number | null>(null)
   const [sub, setSub] = useState<any>(null)
 
   // Resume Access quota (synced from API)
@@ -577,14 +629,41 @@ export default function CandidateDatabase() {
     notes: 'Please bring your updated resume and educational certificates.',
   })
 
-  // ─── Load Initial Data ─────────────────────────────────────────────────────
+  // ─── Load Initial Data (All Pages stored in DB) ────────────────────────────
   useEffect(() => {
+    let isMounted = true
+
+    const mergeRealCandidates = (realCands: CandidateRecord[]) => {
+      if (!isMounted || realCands.length === 0) return
+
+      setCandidates((prev) => {
+        const map = new Map<string, CandidateRecord>()
+        const defaultIds = new Set(DEFAULT_CANDIDATES.map((d) => d.id))
+        // Preserve already loaded real DB records first, append newly fetched DB records, keep fallback defaults at end
+        prev.forEach((c) => {
+          if (!defaultIds.has(c.id)) map.set(c.id, c)
+        })
+        realCands.forEach((c) => map.set(c.id, c))
+        prev.forEach((c) => {
+          if (defaultIds.has(c.id) && !map.has(c.id)) map.set(c.id, c)
+        })
+        return Array.from(map.values())
+      })
+
+      const backendUnlockedIds = realCands.filter((c) => c.isUnlocked).map((c) => c.id)
+      if (backendUnlockedIds.length > 0) {
+        markMultipleAsViewed(backendUnlockedIds)
+      }
+    }
+
     Promise.all([
       employerAPI.getSubscription().catch(() => ({ data: { data: null } })),
       employerAPI.getJobs({ limit: 50 }).catch(() => ({ data: { data: [] } })),
-      employerAPI.searchCandidates({ limit: 500 }).catch(() => ({ data: { data: [] } })),
+      employerAPI.searchCandidates({ page: 1, limit: PAGE_FETCH_SIZE }).catch(() => ({ data: { data: [], pagination: null } })),
       locationsAPI.getAll().catch(() => ({ data: { data: [] } })),
-    ]).then(([subRes, jobsRes, candRes, locsRes]) => {
+    ]).then(async ([subRes, jobsRes, candRes, locsRes]) => {
+      if (!isMounted) return
+
       if (locsRes.data?.data && Array.isArray(locsRes.data.data)) {
         setAdminLocations(locsRes.data.data)
       }
@@ -625,69 +704,52 @@ export default function CandidateDatabase() {
         setInterviewJobs(list.map((j: any) => ({ id: j.id, title: j.title })))
       }
 
-      if (candRes.data?.data && Array.isArray(candRes.data.data) && candRes.data.data.length > 0) {
-        const realCands: CandidateRecord[] = candRes.data.data.map((c: any) => ({
-          id: c.id,
-          firstName: c.firstName,
-          lastName: c.lastName,
-          headline: c.headline || 'Active Job Seeker',
-          currentLocation: c.currentLocation || 'Guwahati, Assam',
-          educationLevel: c.educationLevel || 'Graduate / Diploma',
-          highestDegree: c.highestDegree || 'B.A',
-          totalExperience: c.totalExperience ?? 2,
-          gender: c.gender || 'Not specified',
-          profilePhoto: c.profilePhoto,
-          resumeFile: c.resumeFile,
-          resumeFileName: c.resumeFileName,
-          email: c.email || 'ca***@example.com',
-          realEmail: c.realEmail || c.email || 'candidate@example.com',
-          phone: c.phone || '📱 -',
-          realPhone: c.realPhone || c.phone || '+91 98765 43210',
-          activeUntil: '2027-08-30',
-          priorityTier: (c.firstName === 'Priya' || c.firstName === 'Bikash' ? 'PREMIUM' : 'BASIC') as any,
-          interviewPool: true,
-          isVerifiedResume: Boolean(c.resumeFile || c.resumeFileName),
-          isUnlocked: Boolean(c.isUnlocked),
-          skills: c.candidateSkills?.map((cs: any) => cs.skill?.name || cs.name) || [
-            'Professional Communications',
-            'Job Search Readiness',
-            'Industry Domain',
-          ],
-          currentRole: c.currentRole || null,
-          currentCompany: c.currentCompany || null,
-          college: c.college || null,
-          currentSalary: c.currentSalary ?? null,
-          expectedSalaryMin: c.expectedSalaryMin ?? null,
-          noticePeriod: c.noticePeriod || null,
-          preferredLocations: c.preferredLocations || null,
-          summary: c.summary || null,
-          dateOfBirth: c.dateOfBirth || null,
-          jobAppliedFor: c.jobAppliedFor || null,
-          appliedJobs: Array.isArray(c.appliedJobs) ? c.appliedJobs : [],
-          education: Array.isArray(c.education) ? c.education : [],
-          experience: Array.isArray(c.experience) ? c.experience : [],
-          certifications: Array.isArray(c.certifications) ? c.certifications : [],
-          languages: Array.isArray(c.languages) ? c.languages : [],
-          updatedAt: c.updatedAt || new Date().toISOString(),
-          createdAt: c.createdAt || new Date().toISOString(),
-        }))
+      const firstPageRaw = candRes.data?.data
+      const pagination = candRes.data?.pagination
+      const totalFromDb = Number(pagination?.total ?? (Array.isArray(firstPageRaw) ? firstPageRaw.length : 0))
+      const totalPagesToFetch = Number(pagination?.totalPages ?? Math.ceil(totalFromDb / PAGE_FETCH_SIZE)) || 1
 
-        setCandidates((prev) => {
-          const map = new Map<string, CandidateRecord>()
-          realCands.forEach((c) => map.set(c.id, c))
-          prev.forEach((c) => {
-            if (!map.has(c.id)) map.set(c.id, c)
-          })
-          return Array.from(map.values())
-        })
+      if (totalFromDb > 0) {
+        setTotalDbProfiles(totalFromDb)
+      }
 
-        // Auto-mark any previously unlocked / downloaded candidates from backend as viewed
-        const backendUnlockedIds = realCands.filter((c) => c.isUnlocked).map((c) => c.id)
-        if (backendUnlockedIds.length > 0) {
-          markMultipleAsViewed(backendUnlockedIds)
+      if (Array.isArray(firstPageRaw) && firstPageRaw.length > 0) {
+        mergeRealCandidates(mapApiCandidatesToRecords(firstPageRaw))
+      }
+
+      // Automatically fetch remaining pages so all database candidate profiles are available
+      if (totalPagesToFetch > 1) {
+        setLoadingMoreProfiles(true)
+        try {
+          const CONCURRENCY = 3
+          for (let startPage = 2; startPage <= totalPagesToFetch; startPage += CONCURRENCY) {
+            if (!isMounted) break
+            const pageNumbers = Array.from(
+              { length: Math.min(CONCURRENCY, totalPagesToFetch - startPage + 1) },
+              (_, i) => startPage + i
+            )
+            const batchResponses = await Promise.all(
+              pageNumbers.map((p) =>
+                employerAPI
+                  .searchCandidates({ page: p, limit: PAGE_FETCH_SIZE })
+                  .catch(() => ({ data: { data: [] } }))
+              )
+            )
+            if (!isMounted) break
+            const batchRecords = batchResponses.flatMap((res) =>
+              Array.isArray(res.data?.data) ? mapApiCandidatesToRecords(res.data.data) : []
+            )
+            mergeRealCandidates(batchRecords)
+          }
+        } finally {
+          if (isMounted) setLoadingMoreProfiles(false)
         }
       }
     })
+
+    return () => {
+      isMounted = false
+    }
   }, [])
 
   // ─── Filter Logic ──────────────────────────────────────────────────────────
@@ -1568,7 +1630,9 @@ export default function CandidateDatabase() {
             </span>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Live Data Active ({candidates.length} Profiles)
+              {loadingMoreProfiles && totalDbProfiles
+                ? `Loading Database (${Math.min(candidates.length, totalDbProfiles)} / ${totalDbProfiles} Profiles)...`
+                : `Live Data Active (${candidates.length} Profiles)`}
             </span>
           </div>
 

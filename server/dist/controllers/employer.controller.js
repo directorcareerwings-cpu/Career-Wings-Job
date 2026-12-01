@@ -1151,7 +1151,7 @@ const searchCandidates = async (req, res, next) => {
                         },
                     },
                 },
-                orderBy: { updatedAt: 'desc' },
+                orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
                 skip,
                 take: limit,
             }),
