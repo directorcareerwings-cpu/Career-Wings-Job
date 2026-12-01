@@ -1155,7 +1155,10 @@ function crc32(bytes: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0
 }
 
-export function createZipArchiveBlob(entries: Array<{ name: string; data: Uint8Array }>): Blob {
+export function createZipArchiveBlob(
+  entries: Array<{ name: string; data: Uint8Array }>,
+  mimeType = 'application/zip'
+): Blob {
   const encoder = new TextEncoder()
   const localParts: Uint8Array[] = []
   const centralParts: Uint8Array[] = []
@@ -1229,5 +1232,5 @@ export function createZipArchiveBlob(entries: Array<{ name: string; data: Uint8A
     new Uint8Array(eocd),
   ]
 
-  return new Blob(parts, { type: 'application/zip' })
+  return new Blob(parts, { type: mimeType })
 }

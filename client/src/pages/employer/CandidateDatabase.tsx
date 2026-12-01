@@ -38,6 +38,7 @@ import {
   createZipArchiveBlob,
   getEnrichedCandidateSkills,
 } from '@/lib/resumePdfBuilder'
+import { buildCandidateExcelExport } from '@/lib/excelExporter'
 
 const WhatsAppIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
   <svg
@@ -56,6 +57,8 @@ interface CandidateRecord {
   lastName: string
   headline: string
   currentLocation: string
+  city?: string | null
+  state?: string | null
   educationLevel: string
   highestDegree: string
   totalExperience: number
@@ -79,7 +82,9 @@ interface CandidateRecord {
   college?: string | null
   currentSalary?: number | null
   expectedSalaryMin?: number | null
+  expectedSalaryMax?: number | null
   noticePeriod?: string | null
+  availabilityStatus?: string | null
   preferredLocations?: string | null
   summary?: string | null
   dateOfBirth?: string | null
@@ -446,6 +451,8 @@ function mapApiCandidatesToRecords(apiCandidates: any[]): CandidateRecord[] {
     lastName: c.lastName,
     headline: c.headline || 'Active Job Seeker',
     currentLocation: c.currentLocation || 'Guwahati, Assam',
+    city: c.city || null,
+    state: c.state || null,
     educationLevel: c.educationLevel || 'Graduate / Diploma',
     highestDegree: c.highestDegree || 'B.A',
     totalExperience: c.totalExperience ?? 2,
@@ -472,7 +479,9 @@ function mapApiCandidatesToRecords(apiCandidates: any[]): CandidateRecord[] {
     college: c.college || null,
     currentSalary: c.currentSalary ?? null,
     expectedSalaryMin: c.expectedSalaryMin ?? null,
+    expectedSalaryMax: c.expectedSalaryMax ?? null,
     noticePeriod: c.noticePeriod || null,
+    availabilityStatus: c.availabilityStatus || null,
     preferredLocations: c.preferredLocations || null,
     summary: c.summary || null,
     dateOfBirth: c.dateOfBirth || null,
@@ -1053,12 +1062,13 @@ export default function CandidateDatabase() {
     }
 
     try {
+      toast.loading(`Preparing arranged Excel sheet for ${targetList.length} candidate(s)...`, { id: 'excel-export-toast' })
       const candidateIds = targetList.map((c) => c.id)
       const res = await employerAPI.bulkDownloadCandidates(candidateIds)
       const data = res.data?.data
 
       if (!data) {
-        toast.error('No response received from server')
+        toast.error('No response received from server', { id: 'excel-export-toast' })
         return
       }
 
@@ -1076,87 +1086,36 @@ export default function CandidateDatabase() {
       const targetIds = new Set(targetList.map((c) => c.id))
       setUnlockedCandidateIds((prev) => new Set([...prev, ...targetIds]))
       setCandidates((prev) =>
-        prev.map((c) =>
-          targetIds.has(c.id)
-            ? { ...c, isUnlocked: true, email: c.realEmail, phone: c.realPhone }
-            : c
-        )
+        prev.map((c) => {
+          if (!targetIds.has(c.id)) return c
+          const s = serverMap.get(c.id)
+          const unlockedEmail = s?.email || c.realEmail
+          const unlockedPhone = s?.phone || c.realPhone
+          return {
+            ...c,
+            isUnlocked: true,
+            email: unlockedEmail,
+            realEmail: unlockedEmail,
+            phone: unlockedPhone,
+            realPhone: unlockedPhone,
+          }
+        })
       )
 
       // Automatically move all downloaded candidates to "Already Viewed"
       markMultipleAsViewed(Array.from(targetIds))
 
-      // Build comprehensive CSV with all relevant details for ALL selected/filtered candidates
-      const headers = [
-        'Full Name',
-        'Email ID',
-        'Phone Number',
-        'Gender',
-        'Headline / Job Title',
-        'Current Location',
-        'Total Experience (Yrs)',
-        'Highest Degree',
-        'Education Level',
-        'College / Institution',
-        'Current Role',
-        'Current Company',
-        'Expected Salary Min (₹)',
-        'Expected Salary Max (₹)',
-        'Key Skills',
-        'Latest Job Title',
-        'Latest Company',
-        'Resume Available',
-      ]
-
-      const rows = targetList.map((cand) => {
-        const s = serverMap.get(cand.id)
-        const name = s?.name || `${cand.firstName} ${cand.lastName}`
-        const email = s?.email || cand.realEmail || cand.email
-        const phone = s?.phone || cand.realPhone || cand.phone
-        const gender = s?.gender || cand.gender || 'Not specified'
-        const headline = (s?.headline || cand.headline || '').replace(/"/g, '""')
-        const location = s?.currentLocation || cand.currentLocation || ''
-        const exp = s?.totalExperience ?? cand.totalExperience ?? 0
-        const degree = s?.highestDegree || cand.highestDegree || ''
-        const eduLevel = s?.educationLevel || cand.educationLevel || ''
-        const institution = s?.latestInstitution || s?.college || (cand as any).college || ''
-        const role = s?.currentRole || (cand as any).currentRole || ''
-        const company = s?.currentCompany || (cand as any).currentCompany || ''
-        const salMin = s?.expectedSalaryMin ?? (cand as any).expectedSalaryMin ?? ''
-        const salMax = s?.expectedSalaryMax ?? (cand as any).expectedSalaryMax ?? ''
-        const skillsStr = s?.skills || (Array.isArray(cand.skills) ? cand.skills.join(', ') : '')
-        const latestJob = s?.latestJobTitle || ''
-        const latestComp = s?.latestCompany || ''
-        const hasResume = (s?.resumeFile || cand.resumeFile || cand.resumeFileName) ? 'Yes' : 'No'
-
-        return [
-          `"${name}"`,
-          `"${email}"`,
-          `"${phone}"`,
-          `"${gender}"`,
-          `"${headline}"`,
-          `"${location}"`,
-          `"${exp}"`,
-          `"${degree}"`,
-          `"${eduLevel}"`,
-          `"${institution}"`,
-          `"${role}"`,
-          `"${company}"`,
-          `"${salMin}"`,
-          `"${salMax}"`,
-          `"${skillsStr}"`,
-          `"${latestJob}"`,
-          `"${latestComp}"`,
-          `"${hasResume}"`,
-        ]
+      // Generate formatted Microsoft Excel (.xlsx) workbook with all arranged candidate details
+      const { blob, fileName } = buildCandidateExcelExport(targetList, serverMap, {
+        creditsConsumed: creditsUsed,
+        alreadyUnlockedCount: data.alreadyUnlockedCount,
+        totalCount: targetList.length,
       })
 
-      const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r: string[]) => r.join(','))].join('\n')
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.setAttribute('href', url)
-      link.setAttribute('download', `Career_Wings_Candidates_${new Date().toISOString().slice(0, 10)}.csv`)
+      link.setAttribute('download', fileName)
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
@@ -1164,12 +1123,13 @@ export default function CandidateDatabase() {
 
       toast.success(
         creditsUsed > 0
-          ? `✅ Downloaded ${targetList.length} candidate(s). ${creditsUsed} Resume Access credit(s) debited.`
-          : `✅ Downloaded ${targetList.length} candidate(s) (all previously unlocked).`
+          ? `✅ Downloaded Excel (${fileName}) for ${targetList.length} candidate(s). ${creditsUsed} Resume Access credit(s) debited.`
+          : `✅ Downloaded Excel (${fileName}) for ${targetList.length} candidate(s) (all previously unlocked).`,
+        { id: 'excel-export-toast' }
       )
     } catch (err: any) {
       const errorMsg = err?.response?.data?.message || err?.message || 'Failed to download data'
-      toast.error(errorMsg)
+      toast.error(errorMsg, { id: 'excel-export-toast' })
     }
   }
 

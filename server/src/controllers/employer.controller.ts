@@ -1058,6 +1058,33 @@ export const updateApplicationStatus = async (req: AuthenticatedRequest, res: Re
 
 // ---- CANDIDATE DATABASE ----
 
+function extractCandidateApplicationInfo(cand: {
+  summary?: string | null;
+  headline?: string | null;
+  applications?: any[];
+}) {
+  let jobAppliedFor: string | null = null;
+  if (cand.summary && cand.summary.includes('Job Applied For:')) {
+    const match = cand.summary.match(/Job Applied For:\s*([^|\n]+)/i);
+    if (match && match[1]) jobAppliedFor = match[1].trim();
+  } else if (cand.headline && cand.headline.startsWith('Applied for:')) {
+    jobAppliedFor = cand.headline.replace(/^Applied for:\s*/i, '').trim();
+  }
+
+  const appliedJobs = (cand.applications || []).map((app) => ({
+    id: app.id,
+    status: app.status,
+    appliedAt: app.appliedAt,
+    jobId: app.job?.id,
+    jobTitle: app.job?.title,
+    companyName: app.job?.company?.name || null,
+    location: [app.job?.city, app.job?.district, app.job?.state].filter(Boolean).join(', ') || null,
+    jobType: app.job?.jobType || null,
+  }));
+
+  return { jobAppliedFor, appliedJobs };
+}
+
 export const searchCandidates = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const employer = await prisma.employer.findUnique({ where: { userId: req.user!.id } });
@@ -1256,25 +1283,8 @@ export const searchCandidates = async (req: AuthenticatedRequest, res: Response,
       const rawPhone = cand.phone || '+91 98765 43210';
       const maskedPhone = '📱 -';
 
-      // Extract Job Applied For from imported summary/headline if present
-      let jobAppliedFor: string | null = null;
-      if (cand.summary && cand.summary.includes('Job Applied For:')) {
-        const match = cand.summary.match(/Job Applied For:\s*([^|\n]+)/i);
-        if (match && match[1]) jobAppliedFor = match[1].trim();
-      } else if (cand.headline && cand.headline.startsWith('Applied for:')) {
-        jobAppliedFor = cand.headline.replace(/^Applied for:\s*/i, '').trim();
-      }
-
-      const appliedJobs = (cand.applications || []).map((app) => ({
-        id: app.id,
-        status: app.status,
-        appliedAt: app.appliedAt,
-        jobId: app.job?.id,
-        jobTitle: app.job?.title,
-        companyName: app.job?.company?.name || null,
-        location: [app.job?.city, app.job?.district, app.job?.state].filter(Boolean).join(', ') || null,
-        jobType: app.job?.jobType || null,
-      }));
+      // Extract Job Applied For and mapped applications cleanly via shared helper
+      const { jobAppliedFor, appliedJobs } = extractCandidateApplicationInfo(cand);
 
       return {
         id: cand.id,
@@ -1296,6 +1306,7 @@ export const searchCandidates = async (req: AuthenticatedRequest, res: Response,
         expectedSalaryMin: cand.expectedSalaryMin ?? null,
         expectedSalaryMax: cand.expectedSalaryMax ?? null,
         noticePeriod: cand.noticePeriod || null,
+        availabilityStatus: cand.availabilityStatus || null,
         preferredLocations: cand.preferredLocations || null,
         summary: cand.summary || null,
         jobAppliedFor,
@@ -1334,16 +1345,21 @@ export const bulkDownloadCandidates = async (req: AuthenticatedRequest, res: Res
       throw new AppError('No candidates selected for download', 400);
     }
 
-    // Find already-unlocked candidates for this employer
-    const alreadyUnlocked = await prisma.resumeSearchLog.findMany({
-      where: {
-        employerId: employer.id,
-        candidateId: { in: candidateIds },
-        action: { in: ['CONTACT_UNLOCKED', 'DOWNLOADED'] },
-      },
-      select: { candidateId: true },
-    });
-    const alreadyUnlockedIds = new Set(alreadyUnlocked.map((u) => u.candidateId));
+    // Find already-unlocked candidates for this employer (chunked safely for large selections)
+    const QUERY_CHUNK_SIZE = 500;
+    const alreadyUnlockedIds = new Set<string>();
+    for (let i = 0; i < candidateIds.length; i += QUERY_CHUNK_SIZE) {
+      const chunkIds = candidateIds.slice(i, i + QUERY_CHUNK_SIZE);
+      const chunkLogs = await prisma.resumeSearchLog.findMany({
+        where: {
+          employerId: employer.id,
+          candidateId: { in: chunkIds },
+          action: { in: ['CONTACT_UNLOCKED', 'DOWNLOADED'] },
+        },
+        select: { candidateId: true },
+      });
+      chunkLogs.forEach((u) => alreadyUnlockedIds.add(u.candidateId));
+    }
 
     // Calculate how many NEW credits are needed
     const newUnlockIds = candidateIds.filter((id: string) => !alreadyUnlockedIds.has(id));
@@ -1387,54 +1403,143 @@ export const bulkDownloadCandidates = async (req: AuthenticatedRequest, res: Res
       }
     }
 
-    // Log new unlocks
-    for (const candId of newUnlockIds) {
-      await prisma.resumeSearchLog.create({
-        data: {
-          employerId: employer.id,
-          candidateId: candId,
-          action: 'DOWNLOADED',
-        },
-      }).catch(() => null);
+    // Log new unlocks (batched cleanly to keep large downloads responsive)
+    const LOG_BATCH_SIZE = 25;
+    for (let i = 0; i < newUnlockIds.length; i += LOG_BATCH_SIZE) {
+      const batch = newUnlockIds.slice(i, i + LOG_BATCH_SIZE);
+      await Promise.all(
+        batch.map((candId: string) =>
+          prisma.resumeSearchLog
+            .create({
+              data: {
+                employerId: employer.id,
+                candidateId: candId,
+                action: 'DOWNLOADED',
+              },
+            })
+            .catch(() => null)
+        )
+      );
     }
 
-    // Fetch full candidate data for all requested IDs
-    const candidates = await prisma.candidate.findMany({
-      where: { id: { in: candidateIds } },
-      include: {
-        user: { select: { email: true } },
-        candidateSkills: { include: { skill: true } },
-        education: { take: 1, orderBy: { startYear: 'desc' } },
-        experience: { take: 2, orderBy: { startDate: 'desc' } },
-      },
-    });
+    // Fetch full candidate data for all requested IDs (chunked safely for large selections)
+    const candidates: any[] = [];
+    for (let i = 0; i < candidateIds.length; i += QUERY_CHUNK_SIZE) {
+      const chunkIds = candidateIds.slice(i, i + QUERY_CHUNK_SIZE);
+      const chunkRows = await prisma.candidate.findMany({
+        where: { id: { in: chunkIds } },
+        include: {
+          user: { select: { email: true } },
+          candidateSkills: { include: { skill: { select: { name: true } } } },
+          education: {
+            orderBy: { startYear: 'desc' },
+            select: {
+              id: true,
+              degree: true,
+              fieldOfStudy: true,
+              institution: true,
+              startYear: true,
+              endYear: true,
+              isCurrently: true,
+              grade: true,
+              description: true,
+            },
+          },
+          experience: {
+            orderBy: { startDate: 'desc' },
+            select: {
+              id: true,
+              title: true,
+              company: true,
+              location: true,
+              workMode: true,
+              startDate: true,
+              endDate: true,
+              isCurrent: true,
+              description: true,
+            },
+          },
+          certifications: {
+            select: { id: true, name: true, issuer: true, issueDate: true, expiryDate: true },
+          },
+          languages: {
+            select: { id: true, language: true, proficiency: true },
+          },
+          applications: {
+            take: 10,
+            orderBy: { appliedAt: 'desc' },
+            select: {
+              id: true,
+              status: true,
+              appliedAt: true,
+              job: {
+                select: {
+                  id: true,
+                  title: true,
+                  city: true,
+                  district: true,
+                  state: true,
+                  jobType: true,
+                  company: { select: { name: true } },
+                },
+              },
+            },
+          },
+        },
+      });
+      candidates.push(...chunkRows);
+    }
 
-    // Format full data for download
-    const downloadData = candidates.map((c) => ({
-      id: c.id,
-      name: `${c.firstName} ${c.lastName}`,
-      firstName: c.firstName,
-      lastName: c.lastName,
-      email: c.user?.email || '',
-      phone: c.phone || '',
-      headline: c.headline || '',
-      currentLocation: c.currentLocation || '',
-      gender: c.gender || '',
-      totalExperience: c.totalExperience ?? 0,
-      educationLevel: c.educationLevel || '',
-      highestDegree: c.highestDegree || '',
-      college: c.college || '',
-      currentRole: c.currentRole || '',
-      currentCompany: c.currentCompany || '',
-      expectedSalaryMin: c.expectedSalaryMin ?? 0,
-      expectedSalaryMax: c.expectedSalaryMax ?? 0,
-      skills: (c.candidateSkills || []).map((cs) => cs.skill?.name || '').filter(Boolean).join(', '),
-      resumeFile: c.resumeFile || '',
-      latestDegree: c.education?.[0]?.degree || c.highestDegree || '',
-      latestInstitution: c.education?.[0]?.institution || c.college || '',
-      latestJobTitle: c.experience?.[0]?.title || c.currentRole || '',
-      latestCompany: c.experience?.[0]?.company || c.currentCompany || '',
-    }));
+    // Format complete candidate details for structured Excel / spreadsheet export
+    const downloadData = candidates.map((c) => {
+      const { jobAppliedFor, appliedJobs } = extractCandidateApplicationInfo(c);
+      const cleanLast = c.lastName && c.lastName.trim() !== '.' ? c.lastName.trim() : '';
+      const fullName = [c.firstName?.trim(), cleanLast].filter(Boolean).join(' ');
+
+      return {
+        id: c.id,
+        name: fullName || `${c.firstName || ''} ${c.lastName || ''}`.trim(),
+        firstName: c.firstName,
+        lastName: c.lastName,
+        email: c.user?.email || '',
+        phone: c.phone || '',
+        dateOfBirth: c.dateOfBirth || '',
+        headline: c.headline || '',
+        summary: c.summary || '',
+        jobAppliedFor: jobAppliedFor || appliedJobs[0]?.jobTitle || '',
+        appliedJobs,
+        currentLocation: c.currentLocation || '',
+        city: c.city || '',
+        state: c.state || '',
+        country: c.country || '',
+        preferredLocations: c.preferredLocations || '',
+        gender: c.gender || '',
+        totalExperience: c.totalExperience ?? null,
+        educationLevel: c.educationLevel || '',
+        highestDegree: c.highestDegree || '',
+        college: c.college || '',
+        currentRole: c.currentRole || '',
+        currentCompany: c.currentCompany || '',
+        currentSalary: c.currentSalary ?? null,
+        expectedSalaryMin: c.expectedSalaryMin ?? null,
+        expectedSalaryMax: c.expectedSalaryMax ?? null,
+        noticePeriod: c.noticePeriod || '',
+        availabilityStatus: c.availabilityStatus || '',
+        skills: (c.candidateSkills || []).map((cs: any) => cs.skill?.name || '').filter(Boolean).join(', '),
+        education: c.education || [],
+        experience: c.experience || [],
+        certifications: c.certifications || [],
+        languages: c.languages || [],
+        resumeFile: c.resumeFile || '',
+        resumeFileName: c.resumeFileName || (c.resumeFile ? 'Verified_Resume.pdf' : ''),
+        latestDegree: c.education?.[0]?.degree || c.highestDegree || '',
+        latestInstitution: c.education?.[0]?.institution || c.college || '',
+        latestJobTitle: c.experience?.[0]?.title || c.currentRole || '',
+        latestCompany: c.experience?.[0]?.company || c.currentCompany || '',
+        updatedAt: c.updatedAt,
+        createdAt: c.createdAt,
+      };
+    });
 
     sendSuccess(res, {
       candidates: downloadData,
@@ -1587,24 +1692,7 @@ export const getCandidateDetail = async (req: AuthenticatedRequest, res: Respons
     const rawPhone = candidate.phone || '+91 98765 43210';
     const maskedPhone = '📱 -';
 
-    let jobAppliedFor: string | null = null;
-    if (candidate.summary && candidate.summary.includes('Job Applied For:')) {
-      const match = candidate.summary.match(/Job Applied For:\s*([^|\n]+)/i);
-      if (match && match[1]) jobAppliedFor = match[1].trim();
-    } else if (candidate.headline && candidate.headline.startsWith('Applied for:')) {
-      jobAppliedFor = candidate.headline.replace(/^Applied for:\s*/i, '').trim();
-    }
-
-    const appliedJobs = (candidate.applications || []).map((app) => ({
-      id: app.id,
-      status: app.status,
-      appliedAt: app.appliedAt,
-      jobId: app.job?.id,
-      jobTitle: app.job?.title,
-      companyName: app.job?.company?.name || null,
-      location: [app.job?.city, app.job?.district, app.job?.state].filter(Boolean).join(', ') || null,
-      jobType: app.job?.jobType || null,
-    }));
+    const { jobAppliedFor, appliedJobs } = extractCandidateApplicationInfo(candidate);
 
     const result = {
       ...candidate,
