@@ -132,7 +132,7 @@ export const getEmployerFeaturedJobQuota = async (userId: string, employerId: st
         if (limits.featuredJobs !== undefined && limits.featuredJobs !== null) {
           limit = Number(limits.featuredJobs);
         }
-      } catch {}
+      } catch { }
     }
 
     const isUnlimited = limit === -1;
@@ -459,7 +459,7 @@ export const updateJob = async (req: AuthenticatedRequest, res: Response, next: 
     }
 
     const { skills, isFeatured, ...jobData } = req.body;
-    
+
     let finalIsFeatured = job.isFeatured;
     if (isFeatured !== undefined) {
       const wantsFeatured = Boolean(isFeatured);
@@ -1063,12 +1063,14 @@ function extractCandidateApplicationInfo(cand: {
   headline?: string | null;
   applications?: any[];
 }) {
-  let jobAppliedFor: string | null = null;
-  if (cand.summary && cand.summary.includes('Job Applied For:')) {
-    const match = cand.summary.match(/Job Applied For:\s*([^|\n]+)/i);
-    if (match && match[1]) jobAppliedFor = match[1].trim();
-  } else if (cand.headline && cand.headline.startsWith('Applied for:')) {
-    jobAppliedFor = cand.headline.replace(/^Applied for:\s*/i, '').trim();
+  let parsedSummaryOrHeadlineRole: string | null = null;
+  if (cand.summary) {
+    const match = cand.summary.match(/(?:Job Applied For|Applied Position|Applied For)\s*[:\-]\s*([^|\n]+)/i);
+    if (match && match[1]) parsedSummaryOrHeadlineRole = match[1].trim();
+  }
+  if (!parsedSummaryOrHeadlineRole && cand.headline) {
+    const headlineMatch = cand.headline.match(/^Applied(?:\s+Position|\s+for)?\s*[:\-]\s*(.+)$/i);
+    if (headlineMatch && headlineMatch[1]) parsedSummaryOrHeadlineRole = headlineMatch[1].trim();
   }
 
   const appliedJobs = (cand.applications || []).map((app) => ({
@@ -1082,7 +1084,23 @@ function extractCandidateApplicationInfo(cand: {
     jobType: app.job?.jobType || null,
   }));
 
-  return { jobAppliedFor, appliedJobs };
+  const seenTitles = new Set<string>();
+  const allAppliedTitles: string[] = [];
+  for (const title of [...appliedJobs.map((a) => a.jobTitle), parsedSummaryOrHeadlineRole]) {
+    const clean = typeof title === 'string' ? title.trim() : '';
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seenTitles.has(key)) {
+      seenTitles.add(key);
+      allAppliedTitles.push(clean);
+    }
+  }
+
+  return {
+    jobAppliedFor: parsedSummaryOrHeadlineRole,
+    appliedJobs,
+    allAppliedPositionsText: allAppliedTitles.join(', '),
+  };
 }
 
 export const searchCandidates = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
@@ -1090,9 +1108,9 @@ export const searchCandidates = async (req: AuthenticatedRequest, res: Response,
     const employer = await prisma.employer.findUnique({ where: { userId: req.user!.id } });
     const unlockedLogs = employer
       ? await prisma.resumeSearchLog.findMany({
-          where: { employerId: employer.id, action: { in: ['CONTACT_UNLOCKED', 'DOWNLOADED'] } },
-          select: { candidateId: true },
-        })
+        where: { employerId: employer.id, action: { in: ['CONTACT_UNLOCKED', 'DOWNLOADED'] } },
+        select: { candidateId: true },
+      })
       : [];
     const unlockedCandidateIds = new Set(unlockedLogs.map((l) => l.candidateId));
 
@@ -1249,6 +1267,7 @@ export const searchCandidates = async (req: AuthenticatedRequest, res: Response,
             select: { id: true, language: true, proficiency: true },
           },
           applications: {
+            where: { deletedAt: null },
             take: 10,
             orderBy: { appliedAt: 'desc' },
             select: {
@@ -1466,6 +1485,7 @@ export const bulkDownloadCandidates = async (req: AuthenticatedRequest, res: Res
             select: { id: true, language: true, proficiency: true },
           },
           applications: {
+            where: { deletedAt: null },
             take: 10,
             orderBy: { appliedAt: 'desc' },
             select: {
@@ -1492,7 +1512,7 @@ export const bulkDownloadCandidates = async (req: AuthenticatedRequest, res: Res
 
     // Format complete candidate details for structured Excel / spreadsheet export
     const downloadData = candidates.map((c) => {
-      const { jobAppliedFor, appliedJobs } = extractCandidateApplicationInfo(c);
+      const { jobAppliedFor, appliedJobs, allAppliedPositionsText } = extractCandidateApplicationInfo(c);
       const cleanLast = c.lastName && c.lastName.trim() !== '.' ? c.lastName.trim() : '';
       const fullName = [c.firstName?.trim(), cleanLast].filter(Boolean).join(' ');
 
@@ -1506,7 +1526,7 @@ export const bulkDownloadCandidates = async (req: AuthenticatedRequest, res: Res
         dateOfBirth: c.dateOfBirth || '',
         headline: c.headline || '',
         summary: c.summary || '',
-        jobAppliedFor: jobAppliedFor || appliedJobs[0]?.jobTitle || '',
+        jobAppliedFor: allAppliedPositionsText || jobAppliedFor || appliedJobs[0]?.jobTitle || '',
         appliedJobs,
         currentLocation: c.currentLocation || '',
         city: c.city || '',
@@ -1681,10 +1701,10 @@ export const getCandidateDetail = async (req: AuthenticatedRequest, res: Respons
     const employer = await prisma.employer.findUnique({ where: { userId: req.user!.id } });
     const isUnlocked = employer
       ? Boolean(
-          await prisma.resumeSearchLog.findFirst({
-            where: { employerId: employer.id, candidateId: candidate.id, action: { in: ['CONTACT_UNLOCKED', 'DOWNLOADED'] } },
-          })
-        )
+        await prisma.resumeSearchLog.findFirst({
+          where: { employerId: employer.id, candidateId: candidate.id, action: { in: ['CONTACT_UNLOCKED', 'DOWNLOADED'] } },
+        })
+      )
       : false;
 
     const rawEmail = candidate.user?.email || 'candidate@example.com';

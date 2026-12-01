@@ -999,14 +999,16 @@ const updateApplicationStatus = async (req, res, next) => {
 exports.updateApplicationStatus = updateApplicationStatus;
 // ---- CANDIDATE DATABASE ----
 function extractCandidateApplicationInfo(cand) {
-    let jobAppliedFor = null;
-    if (cand.summary && cand.summary.includes('Job Applied For:')) {
-        const match = cand.summary.match(/Job Applied For:\s*([^|\n]+)/i);
+    let parsedSummaryOrHeadlineRole = null;
+    if (cand.summary) {
+        const match = cand.summary.match(/(?:Job Applied For|Applied Position|Applied For)\s*[:\-]\s*([^|\n]+)/i);
         if (match && match[1])
-            jobAppliedFor = match[1].trim();
+            parsedSummaryOrHeadlineRole = match[1].trim();
     }
-    else if (cand.headline && cand.headline.startsWith('Applied for:')) {
-        jobAppliedFor = cand.headline.replace(/^Applied for:\s*/i, '').trim();
+    if (!parsedSummaryOrHeadlineRole && cand.headline) {
+        const headlineMatch = cand.headline.match(/^Applied(?:\s+Position|\s+for)?\s*[:\-]\s*(.+)$/i);
+        if (headlineMatch && headlineMatch[1])
+            parsedSummaryOrHeadlineRole = headlineMatch[1].trim();
     }
     const appliedJobs = (cand.applications || []).map((app) => ({
         id: app.id,
@@ -1018,7 +1020,23 @@ function extractCandidateApplicationInfo(cand) {
         location: [app.job?.city, app.job?.district, app.job?.state].filter(Boolean).join(', ') || null,
         jobType: app.job?.jobType || null,
     }));
-    return { jobAppliedFor, appliedJobs };
+    const seenTitles = new Set();
+    const allAppliedTitles = [];
+    for (const title of [...appliedJobs.map((a) => a.jobTitle), parsedSummaryOrHeadlineRole]) {
+        const clean = typeof title === 'string' ? title.trim() : '';
+        if (!clean)
+            continue;
+        const key = clean.toLowerCase();
+        if (!seenTitles.has(key)) {
+            seenTitles.add(key);
+            allAppliedTitles.push(clean);
+        }
+    }
+    return {
+        jobAppliedFor: parsedSummaryOrHeadlineRole,
+        appliedJobs,
+        allAppliedPositionsText: allAppliedTitles.join(', '),
+    };
 }
 const searchCandidates = async (req, res, next) => {
     try {
@@ -1153,6 +1171,7 @@ const searchCandidates = async (req, res, next) => {
                         select: { id: true, language: true, proficiency: true },
                     },
                     applications: {
+                        where: { deletedAt: null },
                         take: 10,
                         orderBy: { appliedAt: 'desc' },
                         select: {
@@ -1353,6 +1372,7 @@ const bulkDownloadCandidates = async (req, res, next) => {
                         select: { id: true, language: true, proficiency: true },
                     },
                     applications: {
+                        where: { deletedAt: null },
                         take: 10,
                         orderBy: { appliedAt: 'desc' },
                         select: {
@@ -1378,7 +1398,7 @@ const bulkDownloadCandidates = async (req, res, next) => {
         }
         // Format complete candidate details for structured Excel / spreadsheet export
         const downloadData = candidates.map((c) => {
-            const { jobAppliedFor, appliedJobs } = extractCandidateApplicationInfo(c);
+            const { jobAppliedFor, appliedJobs, allAppliedPositionsText } = extractCandidateApplicationInfo(c);
             const cleanLast = c.lastName && c.lastName.trim() !== '.' ? c.lastName.trim() : '';
             const fullName = [c.firstName?.trim(), cleanLast].filter(Boolean).join(' ');
             return {
@@ -1391,7 +1411,7 @@ const bulkDownloadCandidates = async (req, res, next) => {
                 dateOfBirth: c.dateOfBirth || '',
                 headline: c.headline || '',
                 summary: c.summary || '',
-                jobAppliedFor: jobAppliedFor || appliedJobs[0]?.jobTitle || '',
+                jobAppliedFor: allAppliedPositionsText || jobAppliedFor || appliedJobs[0]?.jobTitle || '',
                 appliedJobs,
                 currentLocation: c.currentLocation || '',
                 city: c.city || '',

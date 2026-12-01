@@ -276,8 +276,8 @@ const CANDIDATE_COLUMNS: ColumnDef[] = [
   { header: 'Phone Number', minWidth: 16, maxWidth: 20, kind: 'centerText' },
   { header: 'Gender', minWidth: 11, maxWidth: 15, kind: 'centerText' },
   { header: 'Date of Birth', minWidth: 13, maxWidth: 16, kind: 'centerText' },
-  { header: 'Job Applied For', minWidth: 22, maxWidth: 34, kind: 'text' },
-  { header: 'Headline / Profile Title', minWidth: 26, maxWidth: 42, kind: 'text' },
+  { header: 'Applied Position', minWidth: 24, maxWidth: 36, kind: 'text' },
+  { header: 'Headline / Job Title', minWidth: 30, maxWidth: 48, kind: 'text' },
   { header: 'Current Role', minWidth: 20, maxWidth: 32, kind: 'text' },
   { header: 'Current Company', minWidth: 20, maxWidth: 32, kind: 'text' },
   { header: 'Total Experience (Yrs)', minWidth: 14, maxWidth: 20, kind: 'numberCenter' },
@@ -341,6 +341,97 @@ function estimateRowHeight(values: Array<string | number | null>, colWidths: num
     if (lines > maxLines) maxLines = lines
   }
   return Math.min(130, Math.max(22, maxLines * 14.5 + 7))
+}
+
+function extractAllAppliedPositions(
+  s: any,
+  cand: CandidateExcelExportInput,
+  appliedJobsArr: CandidateExcelExportInput['appliedJobs']
+): string[] {
+  const candidatesList: string[] = []
+
+  const addTitle = (raw: unknown) => {
+    const cleaned = cleanSingleLineText(raw)
+    if (!cleaned) return
+    candidatesList.push(cleaned)
+  }
+
+  for (const app of appliedJobsArr || []) {
+    addTitle(app?.jobTitle)
+  }
+
+  const rawJobApplied = cleanSingleLineText(s?.jobAppliedFor || cand.jobAppliedFor)
+  if (rawJobApplied) {
+    rawJobApplied
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .forEach((p) => addTitle(p))
+  }
+
+  const summaryText = cleanText(s?.summary || cand.summary)
+  if (summaryText) {
+    const m = summaryText.match(/(?:Job Applied For|Applied Position|Applied For)\s*[:\-]\s*([^|\n]+)/i)
+    if (m && m[1]) addTitle(m[1])
+  }
+
+  const headlineText = cleanSingleLineText(s?.headline || cand.headline)
+  if (headlineText) {
+    const m = headlineText.match(/^Applied(?:\s+Position|\s+for)?\s*[:\-]\s*(.+)$/i)
+    if (m && m[1]) addTitle(m[1])
+  }
+
+  const seen = new Set<string>()
+  const unique: string[] = []
+  for (const title of candidatesList) {
+    const key = title.toLowerCase()
+    if (!seen.has(key)) {
+      seen.add(key)
+      unique.push(title)
+    }
+  }
+  return unique
+}
+
+const GENERIC_HEADLINES = new Set([
+  'active job seeker',
+  'job seeker',
+  'fresher',
+  'candidate',
+  'seeking opportunity',
+  'open to work',
+])
+
+function buildHeadlineWithAppliedPosition(
+  rawHeadline: string,
+  appliedPositions: string[],
+  fallbackRole: string
+): string {
+  const cleanHead = rawHeadline.trim()
+  const appliedText = appliedPositions.join(', ')
+
+  if (appliedText) {
+    // Strip redundant leading "Applied for: ..." prefix before deciding whether headline adds extra info
+    const strippedHead = cleanHead
+      .replace(/^Applied(?:\s+Position|\s+for)?\s*[:\-]\s*/i, '')
+      .replace(/[•|]\s*Active Job Seeker$/i, '')
+      .trim()
+
+    const isGenericOrDuplicate =
+      !strippedHead ||
+      GENERIC_HEADLINES.has(strippedHead.toLowerCase()) ||
+      appliedPositions.some((p) => strippedHead.toLowerCase() === p.toLowerCase())
+
+    if (isGenericOrDuplicate) {
+      return `Applied Position: ${appliedText}`
+    }
+    return `Applied Position: ${appliedText} | ${strippedHead}`
+  }
+
+  if (cleanHead && !GENERIC_HEADLINES.has(cleanHead.toLowerCase())) {
+    return cleanHead
+  }
+  return fallbackRole || cleanHead
 }
 
 function buildStylesXml(): string {
@@ -434,17 +525,22 @@ export function buildCandidateExcelExport(
         ? s.languages
         : cand.languages || []
 
-    const jobAppliedFor =
-      cleanSingleLineText(s?.jobAppliedFor || cand.jobAppliedFor) ||
-      cleanSingleLineText(appliedJobsArr[0]?.jobTitle)
+    const appliedPositions = extractAllAppliedPositions(s, cand, appliedJobsArr)
+    const jobAppliedFor = appliedPositions.join(', ')
 
-    const headline = cleanSingleLineText(s?.headline || cand.headline)
     const currentRole =
       cleanSingleLineText(s?.currentRole || cand.currentRole) ||
       cleanSingleLineText(s?.latestJobTitle || experienceArr[0]?.title)
     const currentCompany =
       cleanSingleLineText(s?.currentCompany || cand.currentCompany) ||
       cleanSingleLineText(s?.latestCompany || experienceArr[0]?.company)
+
+    const rawHeadline = cleanSingleLineText(s?.headline || cand.headline)
+    const headline = buildHeadlineWithAppliedPosition(
+      rawHeadline,
+      appliedPositions,
+      currentRole
+    )
 
     const totalExp = toOptionalNumber(
       s?.totalExperience !== null && s?.totalExperience !== undefined
