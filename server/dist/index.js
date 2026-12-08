@@ -345,7 +345,7 @@ if (clientDistDir) {
             req.path === '/robots.txt' ||
             req.path.startsWith('/sitemap') ||
             !(0, seoRenderer_service_1.isCrawlerUserAgent)(req.headers['user-agent']) ||
-            /\.(js|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|json|xml|txt|pdf|webmanifest)$/i.test(req.path)) {
+            /\.(js|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|json|xml|txt|pdf|webmanifest|html?)$/i.test(req.path)) {
             return next();
         }
         try {

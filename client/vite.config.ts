@@ -11,6 +11,9 @@ export default defineConfig({
       devOptions: {
         enabled: false,
       },
+      workbox: {
+        navigateFallbackDenylist: [/^\/api/, /^\/uploads/, /\/google[a-zA-Z0-9]+\.html$/, /^\/sitemap/, /^\/robots\.txt/],
+      },
       manifest: {
         name: 'Career Wings',
         short_name: 'Career Wings',
