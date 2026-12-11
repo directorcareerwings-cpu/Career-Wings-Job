@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { employerAPI, locationsAPI } from '@/lib/api'
+import { useAuth } from '@/hooks/useAuth'
 import EmployerLayout from '@/components/layout/EmployerLayout'
 import { SEOMeta } from '@/components/seo/SEOMeta'
 import {
@@ -76,6 +77,7 @@ interface CandidateRecord {
   interviewPool?: boolean
   isVerifiedResume: boolean
   isUnlocked: boolean
+  isViewed?: boolean
   skills: string[]
   currentRole?: string | null
   currentCompany?: string | null
@@ -443,6 +445,42 @@ const DEFAULT_CANDIDATES: CandidateRecord[] = [
 ]
 
 const PAGE_FETCH_SIZE = 500
+const LEGACY_VIEWED_STORAGE_KEY = 'employer_viewed_candidates'
+
+const getViewedStorageKey = (userId?: string | null) =>
+  userId ? `cw_viewed_candidates_db_${userId}` : null
+
+const clearLegacyGlobalViewedStorage = () => {
+  try {
+    sessionStorage.removeItem(LEGACY_VIEWED_STORAGE_KEY)
+    localStorage.removeItem(LEGACY_VIEWED_STORAGE_KEY)
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const readStoredViewedIds = (userId?: string | null): Set<string> => {
+  const key = getViewedStorageKey(userId)
+  if (!key) return new Set<string>()
+  try {
+    const stored = localStorage.getItem(key) || sessionStorage.getItem(key)
+    return stored ? new Set<string>(JSON.parse(stored)) : new Set<string>()
+  } catch {
+    return new Set<string>()
+  }
+}
+
+const writeStoredViewedIds = (userId: string | undefined | null, ids: Set<string>) => {
+  const key = getViewedStorageKey(userId)
+  if (!key) return
+  try {
+    const arr = JSON.stringify([...ids])
+    localStorage.setItem(key, arr)
+    sessionStorage.setItem(key, arr)
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function mapApiCandidatesToRecords(apiCandidates: any[]): CandidateRecord[] {
   return apiCandidates.map((c: any) => ({
@@ -469,6 +507,7 @@ function mapApiCandidatesToRecords(apiCandidates: any[]): CandidateRecord[] {
     interviewPool: true,
     isVerifiedResume: Boolean(c.resumeFile || c.resumeFileName),
     isUnlocked: Boolean(c.isUnlocked),
+    isViewed: Boolean(c.isViewed || c.isUnlocked),
     skills: c.candidateSkills?.map((cs: any) => cs.skill?.name || cs.name) || [
       'Professional Communications',
       'Job Search Readiness',
@@ -497,6 +536,8 @@ function mapApiCandidatesToRecords(apiCandidates: any[]): CandidateRecord[] {
 }
 
 export default function CandidateDatabase() {
+  const { user } = useAuth()
+  const currentUserId = user?.id || user?._id || null
   const { educationLevels, highestDegrees } = useEducationMaster()
   const [adminLocations, setAdminLocations] = useState<{ id: string; city: string; state: string }[]>([])
   const [candidates, setCandidates] = useState<CandidateRecord[]>(DEFAULT_CANDIDATES)
@@ -557,51 +598,53 @@ export default function CandidateDatabase() {
     if (viewFilter !== 'all') count++
     return count
   }, [keyword, skills, qualification, highestDegree, city, district, state, minExp, maxExp, gender, jobRole, activeIn, onlyWithResume, viewFilter])
+  const sessionMarkedViewedRef = useRef<Set<string>>(new Set())
   const [viewedIds, setViewedIds] = useState<Set<string>>(() => {
-    try {
-      const stored =
-        sessionStorage.getItem('employer_viewed_candidates') ||
-        localStorage.getItem('employer_viewed_candidates')
-      return stored ? new Set<string>(JSON.parse(stored)) : new Set<string>()
-    } catch {
-      return new Set<string>()
-    }
+    clearLegacyGlobalViewedStorage()
+    return readStoredViewedIds(currentUserId)
   })
 
-  // Helper: mark a candidate as viewed
-  const markAsViewed = (id: string) => {
-    setViewedIds((prev) => {
-      if (prev.has(id)) return prev
-      const next = new Set(prev)
-      next.add(id)
-      try {
-        const arr = JSON.stringify([...next])
-        sessionStorage.setItem('employer_viewed_candidates', arr)
-        localStorage.setItem('employer_viewed_candidates', arr)
-      } catch { }
-      return next
-    })
+  // Sync viewedIds authoritatively from backend for this employer (preserving any in-session clicks)
+  const syncViewedIdsFromServer = (serverViewedIds: string[]) => {
+    const merged = new Set<string>(serverViewedIds)
+    sessionMarkedViewedRef.current.forEach((id) => merged.add(id))
+    setViewedIds(merged)
+    writeStoredViewedIds(currentUserId, merged)
   }
 
-  // Helper: mark multiple candidates as viewed (e.g. on bulk download)
-  const markMultipleAsViewed = (ids: string[]) => {
+  // Helper: mark multiple candidates as viewed (and optionally persist to backend DB)
+  const markMultipleAsViewed = (ids: string[], persistToServer = true) => {
+    const cleanIds = ids.filter(Boolean)
+    if (cleanIds.length === 0) return
+
+    if (persistToServer) {
+      const toPersist = cleanIds.filter(
+        (id) => !sessionMarkedViewedRef.current.has(id) && !viewedIds.has(id)
+      )
+      cleanIds.forEach((id) => sessionMarkedViewedRef.current.add(id))
+      if (toPersist.length > 0) {
+        employerAPI.markCandidatesViewed(toPersist).catch(() => null)
+      }
+    }
+
     setViewedIds((prev) => {
       const next = new Set(prev)
       let changed = false
-      ids.forEach((id) => {
+      cleanIds.forEach((id) => {
         if (!next.has(id)) {
           next.add(id)
           changed = true
         }
       })
       if (!changed) return prev
-      try {
-        const arr = JSON.stringify([...next])
-        sessionStorage.setItem('employer_viewed_candidates', arr)
-        localStorage.setItem('employer_viewed_candidates', arr)
-      } catch { }
+      writeStoredViewedIds(currentUserId, next)
       return next
     })
+  }
+
+  // Helper: mark a candidate as viewed
+  const markAsViewed = (id: string, persistToServer = true) => {
+    markMultipleAsViewed([id], persistToServer)
   }
 
   // ─── Multi-Select & Pagination State ──────────────────────────────────────
@@ -638,8 +681,17 @@ export default function CandidateDatabase() {
     notes: 'Please bring your updated resume and educational certificates.',
   })
 
-  // ─── Load Initial Data (All Pages stored in DB) ────────────────────────────
+  // ─── Load Initial Data (All Pages stored in DB, scoped per user) ──────────
   useEffect(() => {
+    clearLegacyGlobalViewedStorage()
+    sessionMarkedViewedRef.current = new Set()
+    setCandidates(DEFAULT_CANDIDATES)
+    setSelectedCandidate(null)
+    setUnlockedCandidateIds(new Set())
+    setViewedIds(readStoredViewedIds(currentUserId))
+
+    if (!currentUserId) return
+
     let isMounted = true
 
     const mergeRealCandidates = (realCands: CandidateRecord[]) => {
@@ -659,9 +711,11 @@ export default function CandidateDatabase() {
         return Array.from(map.values())
       })
 
-      const backendUnlockedIds = realCands.filter((c) => c.isUnlocked).map((c) => c.id)
-      if (backendUnlockedIds.length > 0) {
-        markMultipleAsViewed(backendUnlockedIds)
+      const backendViewedIds = realCands
+        .filter((c) => c.isViewed || c.isUnlocked)
+        .map((c) => c.id)
+      if (backendViewedIds.length > 0) {
+        markMultipleAsViewed(backendViewedIds, false)
       }
     }
 
@@ -718,6 +772,13 @@ export default function CandidateDatabase() {
       const totalFromDb = Number(pagination?.total ?? (Array.isArray(firstPageRaw) ? firstPageRaw.length : 0))
       const totalPagesToFetch = Number(pagination?.totalPages ?? Math.ceil(totalFromDb / PAGE_FETCH_SIZE)) || 1
 
+      if (candRes.data?.success) {
+        const serverViewedIds: string[] = Array.isArray(candRes.data?.meta?.viewedCandidateIds)
+          ? candRes.data.meta.viewedCandidateIds
+          : []
+        syncViewedIdsFromServer(serverViewedIds)
+      }
+
       if (totalFromDb > 0) {
         setTotalDbProfiles(totalFromDb)
       }
@@ -759,7 +820,7 @@ export default function CandidateDatabase() {
     return () => {
       isMounted = false
     }
-  }, [])
+  }, [currentUserId])
 
   // ─── Filter Logic ──────────────────────────────────────────────────────────
   const filteredCandidates = useMemo(() => {
@@ -941,10 +1002,10 @@ export default function CandidateDatabase() {
     }
 
     try {
-      await employerAPI.revealCandidateContact(cand.id).catch(() => null)
+      const revealRes = await employerAPI.revealCandidateContact(cand.id).catch(() => null)
       setCvUsed((u) => u + 1)
       setCvRemaining((r) => Math.max(0, r - 1))
-      markAsViewed(cand.id) // credit consumed → treat as already viewed
+      markAsViewed(cand.id, !revealRes) // credit consumed → treat as already viewed
       setUnlockedCandidateIds((prev) => new Set([...prev, cand.id]))
 
       setCandidates((prev) =>
@@ -1103,7 +1164,7 @@ export default function CandidateDatabase() {
       )
 
       // Automatically move all downloaded candidates to "Already Viewed"
-      markMultipleAsViewed(Array.from(targetIds))
+      markMultipleAsViewed(Array.from(targetIds), false)
 
       // Generate formatted Microsoft Excel (.xlsx) workbook with all arranged candidate details
       const { blob, fileName } = buildCandidateExcelExport(targetList, serverMap, {

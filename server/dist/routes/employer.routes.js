@@ -40,8 +40,9 @@ router.patch('/jobs/:jobId/applicants/:applicationId/status', (0, packageGuard_1
 router.put('/jobs/:jobId/applicants/:applicationId/status', (0, packageGuard_1.requireFeature)('applicantShortlisting', 'Applicant shortlisting & status management requires an upgraded package.'), employer_controller_1.updateApplicationStatus);
 // Candidate Database & Resume Search
 router.get('/candidates', employer_controller_1.searchCandidates);
-router.get('/candidates/:candidateId', employer_controller_1.getCandidateDetail);
+router.post('/candidates/viewed', employer_controller_1.markCandidatesViewed);
 router.post('/candidates/bulk-download', employer_controller_1.bulkDownloadCandidates);
+router.get('/candidates/:candidateId', employer_controller_1.getCandidateDetail);
 router.post('/candidates/:candidateId/reveal', employer_controller_1.revealCandidateContact);
 router.post('/candidates/:candidateId/interview-offer', employer_controller_1.sendCandidateInterviewOffer);
 router.get('/candidates/:candidateId/resume', employer_controller_1.downloadCandidateResume);

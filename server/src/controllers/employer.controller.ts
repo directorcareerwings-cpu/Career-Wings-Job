@@ -1103,16 +1103,26 @@ function extractCandidateApplicationInfo(cand: {
   };
 }
 
+const EMPLOYER_UNLOCKED_ACTIONS = ['CONTACT_UNLOCKED', 'DOWNLOADED'];
+const EMPLOYER_VIEWED_ACTIONS = ['VIEWED', 'CONTACT_UNLOCKED', 'DOWNLOADED', 'CONTACTED'];
+
 export const searchCandidates = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const employer = await prisma.employer.findUnique({ where: { userId: req.user!.id } });
-    const unlockedLogs = employer
-      ? await prisma.resumeSearchLog.findMany({
-        where: { employerId: employer.id, action: { in: ['CONTACT_UNLOCKED', 'DOWNLOADED'] } },
-        select: { candidateId: true },
+    const searchLogs = employer
+      ? await prisma.resumeSearchLog.groupBy({
+        by: ['candidateId', 'action'],
+        where: { employerId: employer.id, action: { in: EMPLOYER_VIEWED_ACTIONS } },
       })
       : [];
-    const unlockedCandidateIds = new Set(unlockedLogs.map((l) => l.candidateId));
+    const unlockedCandidateIds = new Set<string>();
+    const viewedCandidateIds = new Set<string>();
+    for (const log of searchLogs) {
+      viewedCandidateIds.add(log.candidateId);
+      if (EMPLOYER_UNLOCKED_ACTIONS.includes(log.action)) {
+        unlockedCandidateIds.add(log.candidateId);
+      }
+    }
 
     const page = parseInt((req.query.page as string) || '1', 10);
     const limit = parseInt((req.query.limit as string) || '100', 10);
@@ -1297,6 +1307,7 @@ export const searchCandidates = async (req: AuthenticatedRequest, res: Response,
 
     const formattedCandidates = candidates.map((cand) => {
       const isUnlocked = unlockedCandidateIds.has(cand.id);
+      const isViewed = isUnlocked || viewedCandidateIds.has(cand.id);
       const rawEmail = cand.user?.email || 'candidate@example.com';
       const maskedEmail = rawEmail.replace(/^(..)(.*)(@.*)$/, (_, a, b, c) => a + '***' + c);
       const rawPhone = cand.phone || '+91 98765 43210';
@@ -1343,13 +1354,88 @@ export const searchCandidates = async (req: AuthenticatedRequest, res: Response,
         realEmail: rawEmail,
         realPhone: rawPhone,
         isUnlocked,
+        isViewed,
         isVerifiedResume: Boolean(cand.resumeFile || cand.resumeFileName),
         updatedAt: cand.updatedAt,
         createdAt: cand.createdAt,
       };
     });
 
-    sendPaginated(res, formattedCandidates, total, page, limit);
+    sendPaginated(
+      res,
+      formattedCandidates,
+      total,
+      page,
+      limit,
+      'Success',
+      page === 1 ? { viewedCandidateIds: Array.from(viewedCandidateIds) } : undefined
+    );
+  } catch (error) { next(error); }
+};
+
+/**
+ * Persist "Already Viewed" candidate markers scoped to the authenticated employer.
+ */
+export const markCandidatesViewed = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const employer = await prisma.employer.findUnique({ where: { userId: req.user!.id } });
+    if (!employer) throw new AppError('Employer not found', 404);
+
+    const rawIds: unknown[] = Array.isArray(req.body?.candidateIds)
+      ? req.body.candidateIds
+      : req.body?.candidateId
+        ? [req.body.candidateId]
+        : [];
+
+    const uniqueIds = Array.from(
+      new Set(
+        rawIds
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim())
+          .filter(Boolean)
+      )
+    );
+
+    if (uniqueIds.length === 0) {
+      sendSuccess(res, { markedCount: 0 }, 'No candidates to mark as viewed');
+      return;
+    }
+
+    const QUERY_CHUNK_SIZE = 500;
+    const alreadyViewedIds = new Set<string>();
+    for (let i = 0; i < uniqueIds.length; i += QUERY_CHUNK_SIZE) {
+      const chunkIds = uniqueIds.slice(i, i + QUERY_CHUNK_SIZE);
+      const existingLogs = await prisma.resumeSearchLog.findMany({
+        where: {
+          employerId: employer.id,
+          candidateId: { in: chunkIds },
+          action: { in: EMPLOYER_VIEWED_ACTIONS },
+        },
+        select: { candidateId: true },
+      });
+      existingLogs.forEach((l) => alreadyViewedIds.add(l.candidateId));
+    }
+
+    const missingIds = uniqueIds.filter((id) => !alreadyViewedIds.has(id));
+    const LOG_BATCH_SIZE = 25;
+    for (let i = 0; i < missingIds.length; i += LOG_BATCH_SIZE) {
+      const batch = missingIds.slice(i, i + LOG_BATCH_SIZE);
+      await Promise.all(
+        batch.map((candId) =>
+          prisma.resumeSearchLog
+            .create({
+              data: {
+                employerId: employer.id,
+                candidateId: candId,
+                action: 'VIEWED',
+              },
+            })
+            .catch(() => null)
+        )
+      );
+    }
+
+    sendSuccess(res, { markedCount: missingIds.length }, 'Candidates marked as viewed');
   } catch (error) { next(error); }
 };
 

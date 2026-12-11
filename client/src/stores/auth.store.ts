@@ -22,6 +22,17 @@ interface AuthActions {
 
 type AuthStore = AuthState & AuthActions
 
+const clearLegacyViewedStorage = () => {
+  try {
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem('employer_viewed_candidates')
+      localStorage.removeItem('employer_viewed_candidates')
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const formatUserData = (rawUser: any): User => {
   if (!rawUser) return rawUser
   const prof = rawUser.profile || {}
@@ -55,6 +66,7 @@ export const useAuthStore = create<AuthStore>()(
             throw err
           }
           const { user, accessToken } = data.data
+          clearLegacyViewedStorage()
           const formatted = formatUserData(user)
           set({
             user: formatted,
@@ -75,6 +87,7 @@ export const useAuthStore = create<AuthStore>()(
         } catch {
           // ignore logout errors
         } finally {
+          clearLegacyViewedStorage()
           set({
             user: null,
             accessToken: null,
@@ -88,6 +101,7 @@ export const useAuthStore = create<AuthStore>()(
         try {
           const { data: res } = await authAPI.register(data)
           const { user, accessToken } = res.data
+          clearLegacyViewedStorage()
           const formatted = formatUserData({
             ...user,
             firstName: data.firstName || user.firstName,

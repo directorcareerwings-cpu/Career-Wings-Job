@@ -267,6 +267,8 @@ export const employerAPI = {
     ),
   searchCandidates: (params?: Record<string, unknown>) =>
     api.get('/employer/candidates', { params }),
+  markCandidatesViewed: (candidateIds: string[]) =>
+    api.post('/employer/candidates/viewed', { candidateIds }),
   bulkDownloadCandidates: (candidateIds: string[]) =>
     api.post('/employer/candidates/bulk-download', { candidateIds }),
   getCandidateDetail: (id: string) =>

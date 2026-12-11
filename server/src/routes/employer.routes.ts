@@ -4,7 +4,7 @@ import {
   getEmployerJobs, postJob, getEmployerJobById, updateJob, updateJobStatus, deleteJob,
   getFeaturedJobQuota, toggleJobFeatured,
   getApplicants, getAllApplicants, updateApplicationStatus,
-  searchCandidates, getCandidateDetail, downloadCandidateResume,
+  searchCandidates, getCandidateDetail, downloadCandidateResume, markCandidatesViewed,
   revealCandidateContact, bulkDownloadCandidates, sendCandidateInterviewOffer,
   getSavedCandidates, saveCandidate, unsaveCandidate,
   getAnalytics, getEmployerSubscription, getEmployerPayments, getEmployerCounts,
@@ -53,8 +53,9 @@ router.put('/jobs/:jobId/applicants/:applicationId/status', requireFeature('appl
 
 // Candidate Database & Resume Search
 router.get('/candidates', searchCandidates);
-router.get('/candidates/:candidateId', getCandidateDetail);
+router.post('/candidates/viewed', markCandidatesViewed);
 router.post('/candidates/bulk-download', bulkDownloadCandidates);
+router.get('/candidates/:candidateId', getCandidateDetail);
 router.post('/candidates/:candidateId/reveal', revealCandidateContact);
 router.post('/candidates/:candidateId/interview-offer', sendCandidateInterviewOffer);
 router.get('/candidates/:candidateId/resume', downloadCandidateResume);

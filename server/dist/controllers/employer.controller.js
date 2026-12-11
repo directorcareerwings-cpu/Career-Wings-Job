@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getEmployerDashboard = exports.getEmployerCounts = exports.getEmployerPayments = exports.getEmployerSubscription = exports.getAnalytics = exports.unsaveCandidate = exports.saveCandidate = exports.getSavedCandidates = exports.downloadCandidateResume = exports.getCandidateDetail = exports.sendCandidateInterviewOffer = exports.revealCandidateContact = exports.bulkDownloadCandidates = exports.searchCandidates = exports.updateApplicationStatus = exports.getApplicants = exports.getAllApplicants = exports.toggleJobFeatured = exports.getFeaturedJobQuota = exports.deleteJob = exports.updateJobStatus = exports.updateJob = exports.getEmployerJobById = exports.postJob = exports.getEmployerJobs = exports.getEmployerFeaturedJobQuota = exports.uploadCompanyLogo = exports.updateCompany = exports.updateEmployerProfile = exports.getCompanyProfile = void 0;
+exports.getEmployerDashboard = exports.getEmployerCounts = exports.getEmployerPayments = exports.getEmployerSubscription = exports.getAnalytics = exports.unsaveCandidate = exports.saveCandidate = exports.getSavedCandidates = exports.downloadCandidateResume = exports.getCandidateDetail = exports.sendCandidateInterviewOffer = exports.revealCandidateContact = exports.bulkDownloadCandidates = exports.markCandidatesViewed = exports.searchCandidates = exports.updateApplicationStatus = exports.getApplicants = exports.getAllApplicants = exports.toggleJobFeatured = exports.getFeaturedJobQuota = exports.deleteJob = exports.updateJobStatus = exports.updateJob = exports.getEmployerJobById = exports.postJob = exports.getEmployerJobs = exports.getEmployerFeaturedJobQuota = exports.uploadCompanyLogo = exports.updateCompany = exports.updateEmployerProfile = exports.getCompanyProfile = void 0;
 exports.computeCandidateJobMatch = computeCandidateJobMatch;
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
@@ -1038,16 +1038,25 @@ function extractCandidateApplicationInfo(cand) {
         allAppliedPositionsText: allAppliedTitles.join(', '),
     };
 }
+const EMPLOYER_UNLOCKED_ACTIONS = ['CONTACT_UNLOCKED', 'DOWNLOADED'];
+const EMPLOYER_VIEWED_ACTIONS = ['VIEWED', 'CONTACT_UNLOCKED', 'DOWNLOADED', 'CONTACTED'];
 const searchCandidates = async (req, res, next) => {
     try {
         const employer = await prisma_1.prisma.employer.findUnique({ where: { userId: req.user.id } });
-        const unlockedLogs = employer
-            ? await prisma_1.prisma.resumeSearchLog.findMany({
-                where: { employerId: employer.id, action: { in: ['CONTACT_UNLOCKED', 'DOWNLOADED'] } },
-                select: { candidateId: true },
+        const searchLogs = employer
+            ? await prisma_1.prisma.resumeSearchLog.groupBy({
+                by: ['candidateId', 'action'],
+                where: { employerId: employer.id, action: { in: EMPLOYER_VIEWED_ACTIONS } },
             })
             : [];
-        const unlockedCandidateIds = new Set(unlockedLogs.map((l) => l.candidateId));
+        const unlockedCandidateIds = new Set();
+        const viewedCandidateIds = new Set();
+        for (const log of searchLogs) {
+            viewedCandidateIds.add(log.candidateId);
+            if (EMPLOYER_UNLOCKED_ACTIONS.includes(log.action)) {
+                unlockedCandidateIds.add(log.candidateId);
+            }
+        }
         const page = parseInt(req.query.page || '1', 10);
         const limit = parseInt(req.query.limit || '100', 10);
         const skip = (page - 1) * limit;
@@ -1200,6 +1209,7 @@ const searchCandidates = async (req, res, next) => {
         ]);
         const formattedCandidates = candidates.map((cand) => {
             const isUnlocked = unlockedCandidateIds.has(cand.id);
+            const isViewed = isUnlocked || viewedCandidateIds.has(cand.id);
             const rawEmail = cand.user?.email || 'candidate@example.com';
             const maskedEmail = rawEmail.replace(/^(..)(.*)(@.*)$/, (_, a, b, c) => a + '***' + c);
             const rawPhone = cand.phone || '+91 98765 43210';
@@ -1244,18 +1254,75 @@ const searchCandidates = async (req, res, next) => {
                 realEmail: rawEmail,
                 realPhone: rawPhone,
                 isUnlocked,
+                isViewed,
                 isVerifiedResume: Boolean(cand.resumeFile || cand.resumeFileName),
                 updatedAt: cand.updatedAt,
                 createdAt: cand.createdAt,
             };
         });
-        (0, response_1.sendPaginated)(res, formattedCandidates, total, page, limit);
+        (0, response_1.sendPaginated)(res, formattedCandidates, total, page, limit, 'Success', page === 1 ? { viewedCandidateIds: Array.from(viewedCandidateIds) } : undefined);
     }
     catch (error) {
         next(error);
     }
 };
 exports.searchCandidates = searchCandidates;
+/**
+ * Persist "Already Viewed" candidate markers scoped to the authenticated employer.
+ */
+const markCandidatesViewed = async (req, res, next) => {
+    try {
+        const employer = await prisma_1.prisma.employer.findUnique({ where: { userId: req.user.id } });
+        if (!employer)
+            throw new errors_1.AppError('Employer not found', 404);
+        const rawIds = Array.isArray(req.body?.candidateIds)
+            ? req.body.candidateIds
+            : req.body?.candidateId
+                ? [req.body.candidateId]
+                : [];
+        const uniqueIds = Array.from(new Set(rawIds
+            .filter((id) => typeof id === 'string')
+            .map((id) => id.trim())
+            .filter(Boolean)));
+        if (uniqueIds.length === 0) {
+            (0, response_1.sendSuccess)(res, { markedCount: 0 }, 'No candidates to mark as viewed');
+            return;
+        }
+        const QUERY_CHUNK_SIZE = 500;
+        const alreadyViewedIds = new Set();
+        for (let i = 0; i < uniqueIds.length; i += QUERY_CHUNK_SIZE) {
+            const chunkIds = uniqueIds.slice(i, i + QUERY_CHUNK_SIZE);
+            const existingLogs = await prisma_1.prisma.resumeSearchLog.findMany({
+                where: {
+                    employerId: employer.id,
+                    candidateId: { in: chunkIds },
+                    action: { in: EMPLOYER_VIEWED_ACTIONS },
+                },
+                select: { candidateId: true },
+            });
+            existingLogs.forEach((l) => alreadyViewedIds.add(l.candidateId));
+        }
+        const missingIds = uniqueIds.filter((id) => !alreadyViewedIds.has(id));
+        const LOG_BATCH_SIZE = 25;
+        for (let i = 0; i < missingIds.length; i += LOG_BATCH_SIZE) {
+            const batch = missingIds.slice(i, i + LOG_BATCH_SIZE);
+            await Promise.all(batch.map((candId) => prisma_1.prisma.resumeSearchLog
+                .create({
+                data: {
+                    employerId: employer.id,
+                    candidateId: candId,
+                    action: 'VIEWED',
+                },
+            })
+                .catch(() => null)));
+        }
+        (0, response_1.sendSuccess)(res, { markedCount: missingIds.length }, 'Candidates marked as viewed');
+    }
+    catch (error) {
+        next(error);
+    }
+};
+exports.markCandidatesViewed = markCandidatesViewed;
 // ---- BULK DOWNLOAD DATA (CSV with credit deduction) ----
 const bulkDownloadCandidates = async (req, res, next) => {
     try {
