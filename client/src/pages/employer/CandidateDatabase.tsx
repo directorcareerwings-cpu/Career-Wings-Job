@@ -1329,7 +1329,7 @@ export default function CandidateDatabase() {
             <div className="flex items-center gap-2">
               <span className="bg-red-50 text-[#c9252c] text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1 rounded-full border border-red-100 flex items-center gap-1.5 shrink-0">
                 <span className="w-2 h-2 rounded-full bg-[#c9252c] inline-block" />
-                {resumesInView} Live • {filteredCandidates.length} Profiles
+                {filteredCandidates.length} Profiles
               </span>
 
               {/* Mobile Filter Toggle Button */}
@@ -1564,9 +1564,6 @@ export default function CandidateDatabase() {
                   className="w-4 h-4 rounded border-slate-300 text-[#c9252c] focus:ring-[#c9252c]"
                 />
                 <span>Only candidates with a resume</span>
-                <span className="text-[10px] font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">
-                  {candidates.filter((c) => c.isVerifiedResume).length} Live
-                </span>
               </label>
 
               {/* Already Viewed / Not Viewed filter */}
