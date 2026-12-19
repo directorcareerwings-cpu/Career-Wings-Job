@@ -17,7 +17,7 @@
   RewriteRule ^sitemap-([a-zA-Z0-9_-]+)\.xml$ http://127.0.0.1:5000/sitemap-$1.xml [P,L]
 
   # 4. Serve dynamic pre-rendered meta tags & JSON-LD schema HTML to search/social crawlers
-  RewriteCond %{HTTP_USER_AGENT} (Googlebot|Google-InspectionTool|AdsBot-Google|Storebot-Google|bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|facebot|facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|Slackbot|TelegramBot|Applebot|Pinterestbot|Discordbot) [NC]
+  RewriteCond %{HTTP_USER_AGENT} (Googlebot|Google-InspectionTool|GoogleOther|Google-Extended|APIs-Google|AdsBot-Google|Storebot-Google|Feedfetcher-Google|Google-Read-Aloud|bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|facebot|facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|Slackbot|TelegramBot|Applebot|Pinterestbot|Discordbot|SchemaValidator|W3C_Validator) [NC]
   RewriteCond %{REQUEST_URI} !^/(api|uploads|assets|images|icons)/ [NC]
   RewriteCond %{REQUEST_URI} !\.(js|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|json|xml|txt|pdf|webmanifest|html)$ [NC]
   RewriteRule ^(.*)$ http://127.0.0.1:5000/api/seo/render?path=/$1 [P,QSA,L]

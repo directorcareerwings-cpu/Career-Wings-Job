@@ -16,6 +16,7 @@ import {
   generateMasterSitemapXml,
   validateRobotsTxtContent,
   enqueueUrlsForIndexing,
+  enqueueAllActiveJobsForIndexing,
   processIndexingQueueBatch,
   inspectUrlWithGoogleSearchConsole,
   getAllJobSchemasValidation,
@@ -104,7 +105,9 @@ export const getSeoDashboardStats = async (
         content: robotsTxt,
       },
       gsc: {
-        isConnected: settings.gscConnected,
+        isConnected: Boolean(settings.gscConnected && settings.gscClientEmail && settings.gscPrivateKey),
+        gscFlagEnabled: settings.gscConnected,
+        hasCredentials: Boolean(settings.gscClientEmail && settings.gscPrivateKey),
         property: settings.gscProperty || 'Not Selected',
         authType: settings.gscAuthType,
       },
@@ -527,6 +530,22 @@ export const processQueueNow = async (
   try {
     const result = await processIndexingQueueBatch(20);
     sendSuccess(res, result, `Queue batch processed: ${result.processed} items processed.`);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const submitAllActiveJobsToQueue = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const result = await enqueueAllActiveJobsForIndexing(req.user?.email || 'ADMIN');
+    const msg = result.gscConnected
+      ? `Synced & queued ${result.totalActiveJobs} active job(s) (${result.newlyQueued} new). Submitted batch to Google Indexing API.`
+      : `Synced & queued ${result.totalActiveJobs} active job(s) (${result.newlyQueued} new). Connect Google Service Account in GSC tab to push directly to Google.`;
+    sendSuccess(res, result, msg);
   } catch (error) {
     next(error);
   }

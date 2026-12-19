@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.validateRawSchema = exports.regenerateJobSchema = exports.getJobSchemasList = exports.updateGlobalSeoSettings = exports.getGlobalSeoSettings = exports.inspectGscUrl = exports.updateGscConfig = exports.getGscConfig = exports.retryFailedQueueItem = exports.processQueueNow = exports.enqueueIndexing = exports.getIndexingQueue = exports.updateRobotsTxt = exports.getRobotsTxt = exports.renderCrawlerSeoHtml = exports.getMasterSitemapXml = exports.getSectionSitemapXml = exports.getSitemapIndexXml = exports.syncAllPages = exports.bulkUpdateSeoPages = exports.updateSeoPage = exports.getSeoPageById = exports.getSeoPages = exports.getSeoDashboardStats = void 0;
+exports.validateRawSchema = exports.regenerateJobSchema = exports.getJobSchemasList = exports.updateGlobalSeoSettings = exports.getGlobalSeoSettings = exports.inspectGscUrl = exports.updateGscConfig = exports.getGscConfig = exports.retryFailedQueueItem = exports.submitAllActiveJobsToQueue = exports.processQueueNow = exports.enqueueIndexing = exports.getIndexingQueue = exports.updateRobotsTxt = exports.getRobotsTxt = exports.renderCrawlerSeoHtml = exports.getMasterSitemapXml = exports.getSectionSitemapXml = exports.getSitemapIndexXml = exports.syncAllPages = exports.bulkUpdateSeoPages = exports.updateSeoPage = exports.getSeoPageById = exports.getSeoPages = exports.getSeoDashboardStats = void 0;
 const prisma_1 = require("../lib/prisma");
 const response_1 = require("../lib/response");
 const errors_1 = require("../lib/errors");
@@ -100,7 +100,9 @@ const getSeoDashboardStats = async (req, res, next) => {
                 content: robotsTxt,
             },
             gsc: {
-                isConnected: settings.gscConnected,
+                isConnected: Boolean(settings.gscConnected && settings.gscClientEmail && settings.gscPrivateKey),
+                gscFlagEnabled: settings.gscConnected,
+                hasCredentials: Boolean(settings.gscClientEmail && settings.gscPrivateKey),
                 property: settings.gscProperty || 'Not Selected',
                 authType: settings.gscAuthType,
             },
@@ -455,6 +457,19 @@ const processQueueNow = async (req, res, next) => {
     }
 };
 exports.processQueueNow = processQueueNow;
+const submitAllActiveJobsToQueue = async (req, res, next) => {
+    try {
+        const result = await (0, seo_service_1.enqueueAllActiveJobsForIndexing)(req.user?.email || 'ADMIN');
+        const msg = result.gscConnected
+            ? `Synced & queued ${result.totalActiveJobs} active job(s) (${result.newlyQueued} new). Submitted batch to Google Indexing API.`
+            : `Synced & queued ${result.totalActiveJobs} active job(s) (${result.newlyQueued} new). Connect Google Service Account in GSC tab to push directly to Google.`;
+        (0, response_1.sendSuccess)(res, result, msg);
+    }
+    catch (error) {
+        next(error);
+    }
+};
+exports.submitAllActiveJobsToQueue = submitAllActiveJobsToQueue;
 const retryFailedQueueItem = async (req, res, next) => {
     try {
         const { id } = req.params;

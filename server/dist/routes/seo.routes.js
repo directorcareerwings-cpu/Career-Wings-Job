@@ -26,6 +26,7 @@ adminRouter.put('/robots', seo_controller_1.updateRobotsTxt);
 // Indexing Queue
 adminRouter.get('/queue', seo_controller_1.getIndexingQueue);
 adminRouter.post('/queue/submit', seo_controller_1.enqueueIndexing);
+adminRouter.post('/queue/submit-all-jobs', seo_controller_1.submitAllActiveJobsToQueue);
 adminRouter.post('/queue/process', seo_controller_1.processQueueNow);
 adminRouter.post('/queue/:id/retry', seo_controller_1.retryFailedQueueItem);
 // Google Search Console & Indexing API

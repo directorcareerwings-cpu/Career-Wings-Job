@@ -12,6 +12,7 @@ import {
   getIndexingQueue,
   enqueueIndexing,
   processQueueNow,
+  submitAllActiveJobsToQueue,
   retryFailedQueueItem,
   getGscConfig,
   updateGscConfig,
@@ -53,6 +54,7 @@ adminRouter.put('/robots', updateRobotsTxt);
 // Indexing Queue
 adminRouter.get('/queue', getIndexingQueue);
 adminRouter.post('/queue/submit', enqueueIndexing);
+adminRouter.post('/queue/submit-all-jobs', submitAllActiveJobsToQueue);
 adminRouter.post('/queue/process', processQueueNow);
 adminRouter.post('/queue/:id/retry', retryFailedQueueItem);
 

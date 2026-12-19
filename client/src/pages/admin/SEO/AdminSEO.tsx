@@ -129,6 +129,7 @@ export default function AdminSEO() {
 
   // Sync state
   const [syncingPages, setSyncingPages] = useState(false)
+  const [submittingAllJobs, setSubmittingAllJobs] = useState(false)
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null)
 
   // Schema Validator State
@@ -444,6 +445,21 @@ export default function AdminSEO() {
     }
   }
 
+  // Sync & Queue All Active Jobs
+  const handleSubmitAllJobs = async () => {
+    try {
+      setSubmittingAllJobs(true)
+      const res = await seoAPI.submitAllJobs()
+      toast.success(res.data.message || 'Active jobs queued for Google Indexing!')
+      fetchQueue()
+      fetchDashboard()
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to submit active jobs')
+    } finally {
+      setSubmittingAllJobs(false)
+    }
+  }
+
   // Submit Single URL from Table
   const handleSubmitSingleUrl = async (url: string) => {
     try {
@@ -552,7 +568,7 @@ export default function AdminSEO() {
             </Button>
 
             <a
-              href="http://localhost:5000/sitemap.xml"
+              href="/sitemap.xml"
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition"
@@ -619,6 +635,26 @@ export default function AdminSEO() {
         ──────────────────────────────────────────────────────────────────────── */}
         {activeTab === 'overview' && (
           <div className="space-y-6">
+            {!loadingStats && stats && !stats?.gsc?.isConnected && (
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="text-xs text-amber-900 space-y-0.5">
+                    <p className="font-bold">Google Indexing API is not connected yet</p>
+                    <p className="text-amber-800">
+                      To notify Google immediately when jobs are posted or updated (Google for Jobs), upload your Google Cloud Service Account JSON and enable Live Submissions in the Google Search Console tab.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => setActiveTab('gsc')}
+                  className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0"
+                >
+                  Connect GSC API
+                </Button>
+              </div>
+            )}
             {/* Metric Cards Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
               <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-100 shadow-xs">
@@ -712,7 +748,7 @@ export default function AdminSEO() {
                   <div className="flex justify-between">
                     <span className="text-slate-500">Index URL:</span>
                     <a
-                      href="http://localhost:5000/sitemap-index.xml"
+                      href="/sitemap-index.xml"
                       target="_blank"
                       rel="noreferrer"
                       className="font-mono text-primary-600 hover:underline flex items-center gap-1"
@@ -724,7 +760,7 @@ export default function AdminSEO() {
                   <div className="flex justify-between">
                     <span className="text-slate-500">Master URL:</span>
                     <a
-                      href="http://localhost:5000/sitemap.xml"
+                      href="/sitemap.xml"
                       target="_blank"
                       rel="noreferrer"
                       className="font-mono text-primary-600 hover:underline flex items-center gap-1"
@@ -2016,6 +2052,17 @@ export default function AdminSEO() {
                   <option value="COMPLETED">Completed</option>
                   <option value="FAILED">Failed</option>
                 </select>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSubmitAllJobs}
+                  disabled={submittingAllJobs}
+                  className="gap-1.5 text-xs font-semibold"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{submittingAllJobs ? 'Queuing...' : 'Queue All Active Jobs'}</span>
+                </Button>
 
                 <Button
                   size="sm"

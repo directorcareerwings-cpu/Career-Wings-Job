@@ -41,6 +41,7 @@ import {
   formatWorkMode,
   formatExperience,
 } from '@/lib/utils'
+import { formatJobHtmlBlock, normalizeJobTitle, normalizeSalaryBounds } from '@/lib/jobSeo'
 import type { Job } from '@/types'
 import toast from 'react-hot-toast'
 
@@ -153,35 +154,35 @@ export default function JobDetail() {
     )
   }
 
+  const cleanJobTitle = normalizeJobTitle(job.title)
+
   const isExpired =
     job.status === 'EXPIRED' ||
     job.status === 'CLOSED' ||
-    Boolean(job.applicationDeadline && new Date(job.applicationDeadline).getTime() < Date.now())
+    Boolean(job.applicationDeadline && new Date(job.applicationDeadline).getTime() < Date.now()) ||
+    Boolean((job as any).expiresAt && new Date((job as any).expiresAt).getTime() < Date.now())
 
   const locationDisplay =
     typeof job.location === 'object' && job.location !== null
       ? ((job.location as any).city ? `${(job.location as any).city}${(job.location as any).state ? ', ' + (job.location as any).state : ''}` : (job.location as any).name || job.city || 'Guwahati, Assam')
       : (typeof job.location === 'string' && job.location ? job.location : job.city ? `${job.city}${job.state ? ', ' + job.state : ''}` : job.locationText || 'Guwahati, Assam')
 
-  const minSal = job.salaryMin ?? job.minSalary
-  const maxSal = job.salaryMax ?? job.maxSalary
+  const { min: minSal, max: maxSal } = normalizeSalaryBounds(job.salaryMin ?? job.minSalary, job.salaryMax ?? job.maxSalary)
   const currency = job.salaryCurrency || job.currency || 'INR'
   const isMonthlySalary = (job.salaryPeriod || 'MONTHLY').toUpperCase() === 'MONTHLY'
 
   const salaryDisplayText = (() => {
     if (job.showSalary === false) return null
     if (!minSal && !maxSal) return null
-    if (minSal && maxSal) {
+    if (minSal && maxSal && minSal !== maxSal) {
       if (isMonthlySalary) {
         return `₹ ${minSal.toLocaleString('en-IN')} - ${maxSal.toLocaleString('en-IN')}/mo`
       }
       return formatSalary(minSal, maxSal, currency)
     }
-    if (minSal) {
-      return isMonthlySalary ? `From ₹ ${minSal.toLocaleString('en-IN')}/mo` : `From ₹ ${minSal.toLocaleString('en-IN')}/yr`
-    }
-    if (maxSal) {
-      return isMonthlySalary ? `Up to ₹ ${maxSal.toLocaleString('en-IN')}/mo` : `Up to ₹ ${maxSal.toLocaleString('en-IN')}/yr`
+    const singleSal = minSal || maxSal
+    if (singleSal) {
+      return isMonthlySalary ? `₹ ${singleSal.toLocaleString('en-IN')}/mo` : `₹ ${singleSal.toLocaleString('en-IN')}/yr`
     }
     return null
   })()
@@ -200,9 +201,10 @@ export default function JobDetail() {
   return (
     <>
       <SEOMeta
-        title={`${job.title} at ${job.company?.name || 'Career Wings'}`}
-        description={`${job.title} job in ${locationDisplay}. ${job.company?.name || 'Career Wings'} is hiring. Apply now on Career Wings.`}
+        title={job.seoTitle || `${cleanJobTitle} at ${job.company?.name || 'Career Wings'}`}
+        description={job.seoDescription || `${cleanJobTitle} vacancy at ${job.company?.name || 'Career Wings'} in ${locationDisplay}. Apply online on Career Wings.`}
         canonical={`/jobs/${slug}`}
+        image={job.company?.logo || undefined}
         noindex={isExpired}
       />
       <JobSchema job={job} />
@@ -245,7 +247,7 @@ export default function JobDetail() {
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <h1 className="font-display text-xl md:text-2xl font-bold text-primary-900">
-                          {job.title}
+                          {cleanJobTitle}
                         </h1>
                         <Link
                           to={`/companies/${job.company?.slug}`}
@@ -393,7 +395,7 @@ export default function JobDetail() {
                 </h2>
                 <div
                   className="prose prose-sm max-w-none text-gray-700 leading-relaxed"
-                  dangerouslySetInnerHTML={{ __html: job.description }}
+                  dangerouslySetInnerHTML={{ __html: formatJobHtmlBlock(job.description) }}
                 />
               </Card>
 
@@ -404,7 +406,7 @@ export default function JobDetail() {
                   </h2>
                   <div
                     className="prose prose-sm max-w-none text-gray-700"
-                    dangerouslySetInnerHTML={{ __html: job.responsibilities }}
+                    dangerouslySetInnerHTML={{ __html: formatJobHtmlBlock(job.responsibilities) }}
                   />
                 </Card>
               )}
@@ -416,7 +418,7 @@ export default function JobDetail() {
                   </h2>
                   <div
                     className="prose prose-sm max-w-none text-gray-700"
-                    dangerouslySetInnerHTML={{ __html: job.requirements }}
+                    dangerouslySetInnerHTML={{ __html: formatJobHtmlBlock(job.requirements) }}
                   />
                 </Card>
               )}
@@ -428,7 +430,7 @@ export default function JobDetail() {
                   </h2>
                   <div
                     className="prose prose-sm max-w-none text-gray-700"
-                    dangerouslySetInnerHTML={{ __html: job.benefits }}
+                    dangerouslySetInnerHTML={{ __html: formatJobHtmlBlock(job.benefits) }}
                   />
                 </Card>
               )}

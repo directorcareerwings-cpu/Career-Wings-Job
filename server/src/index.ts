@@ -123,6 +123,18 @@ app.use(cookieParser());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+// 1.1 Canonical host redirect (www.careerwings.in -> https://careerwings.in)
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const forwardedHost = (req.headers['x-forwarded-host'] as string) || '';
+  const rawHost = (forwardedHost.split(',')[0] || req.headers.host || '').trim().toLowerCase();
+  const hostNoPort = rawHost.split(':')[0];
+  if (hostNoPort === 'www.careerwings.in') {
+    return res.redirect(301, `https://careerwings.in${req.originalUrl || '/'}`);
+  }
+  return next();
+});
+
 // 2. Rate Limiting
 const isDev = process.env.NODE_ENV !== 'production';
 const generalLimiter = rateLimit({
@@ -181,7 +193,7 @@ for (const dir of potentialUploadDirs) {
 }
 
 import { seoAdminRoutes, seoPublicRoutes } from './routes/seo.routes';
-import { getClientIndexHtmlTemplate, isCrawlerUserAgent, renderSeoHtmlForPath } from './services/seoRenderer.service';
+import { getClientIndexHtmlTemplate, renderSeoHtmlForPath } from './services/seoRenderer.service';
 
 // 4. Health Check
 app.get('/api/health', async (req: Request, res: Response) => {
@@ -330,32 +342,10 @@ const clientDistDir = potentialClientDirs.find((dir) => fs.existsSync(path.join(
 if (clientDistDir) {
   console.log(`📦 Serving frontend static assets from: ${clientDistDir}`);
 
-  // Pre-render dynamic SEO meta tags & JSON-LD schema for search/social crawlers
-  app.get('*', async (req: Request, res: Response, next: NextFunction) => {
-    if (
-      req.path.startsWith('/api') ||
-      req.path.startsWith('/uploads') ||
-      req.path === '/robots.txt' ||
-      req.path.startsWith('/sitemap') ||
-      !isCrawlerUserAgent(req.headers['user-agent']) ||
-      /\.(js|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|json|xml|txt|pdf|webmanifest|html?)$/i.test(req.path)
-    ) {
-      return next();
-    }
-    try {
-      const { statusCode, html } = await renderSeoHtmlForPath(
-        req.originalUrl || req.path,
-        getClientIndexHtmlTemplate()
-      );
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      return res.status(statusCode).type('text/html; charset=utf-8').send(html);
-    } catch {
-      return next();
-    }
-  });
-
+  // Serve built static assets (index: false lets SSR route-meta handler serve "/" and SPA routes)
   app.use(
     express.static(clientDistDir, {
+      index: false,
       maxAge: '1d',
       etag: true,
       setHeaders: (res, filePath) => {
@@ -368,15 +358,29 @@ if (clientDistDir) {
     })
   );
 
-  // Catch-all route to serve React index.html for client-side routing
-  app.get('*', (req: Request, res: Response, next: NextFunction) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+  // Serve route-accurate SEO metadata, JobPosting JSON-LD, and semantic SSR content for all HTML requests
+  app.get('*', async (req: Request, res: Response, next: NextFunction) => {
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/uploads') ||
+      req.path === '/robots.txt' ||
+      req.path.startsWith('/sitemap') ||
+      /\.(js|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|json|xml|txt|pdf|webmanifest|html?)$/i.test(req.path)
+    ) {
       return next();
     }
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    res.sendFile(path.join(clientDistDir, 'index.html'));
+    try {
+      const { statusCode, html } = await renderSeoHtmlForPath(
+        req.originalUrl || req.path,
+        getClientIndexHtmlTemplate()
+      );
+      return res.status(statusCode).type('text/html; charset=utf-8').send(html);
+    } catch {
+      return res.sendFile(path.join(clientDistDir, 'index.html'));
+    }
   });
 }
 

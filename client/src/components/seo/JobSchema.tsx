@@ -1,6 +1,12 @@
 import React from 'react'
 import { Helmet } from 'react-helmet-async'
 import type { Job } from '@/types'
+import {
+  formatJobHtmlBlock,
+  normalizeJobTitle,
+  normalizeSalaryBounds,
+  normalizeWebsiteUrl,
+} from '@/lib/jobSeo'
 
 interface JobSchemaProps {
   job: Job
@@ -50,40 +56,18 @@ function mapSalaryUnitText(period?: string): string {
   return 'MONTH'
 }
 
-/**
- * Strips unsafe tags and ensures valid HTML paragraphs for JobPosting.description
- */
-function formatHtmlBlock(htmlOrText?: string): string {
-  if (!htmlOrText) return ''
-  let cleaned = htmlOrText
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-    .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
-    .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '')
-    .replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, '')
-    .trim()
-
-  if (!cleaned) return ''
-  if (!/<(p|div|ul|ol|li|br|h[1-6])\b/i.test(cleaned)) {
-    cleaned = cleaned
-      .split(/\n\n+/)
-      .map((p) => `<p>${p.replace(/\n/g, '<br/>')}</p>`)
-      .join('')
-  }
-  return cleaned
-}
-
 function buildFullJobHtmlDescription(job: Job): string {
   const parts: string[] = []
-  const mainDesc = formatHtmlBlock(job.description)
+  const mainDesc = formatJobHtmlBlock(job.description)
   if (mainDesc) parts.push(mainDesc)
 
-  const responsibilities = formatHtmlBlock(job.responsibilities)
+  const responsibilities = formatJobHtmlBlock(job.responsibilities)
   if (responsibilities) parts.push(`<p><strong>Responsibilities:</strong></p>${responsibilities}`)
 
-  const requirements = formatHtmlBlock(job.requirements)
+  const requirements = formatJobHtmlBlock(job.requirements)
   if (requirements) parts.push(`<p><strong>Requirements:</strong></p>${requirements}`)
 
-  const benefits = formatHtmlBlock(job.benefits)
+  const benefits = formatJobHtmlBlock(job.benefits)
   if (benefits) parts.push(`<p><strong>Benefits:</strong></p>${benefits}`)
 
   return parts.join('') || '<p>Full job details and online application available on Career Wings.</p>'
@@ -91,6 +75,7 @@ function buildFullJobHtmlDescription(job: Job): string {
 
 export default function JobSchema({ job }: JobSchemaProps) {
   const anyJob = job as any
+  const cleanTitle = normalizeJobTitle(job.title)
   const isExpired =
     job.status === 'EXPIRED' ||
     job.status === 'CLOSED' ||
@@ -119,7 +104,7 @@ export default function JobSchema({ job }: JobSchemaProps) {
       {
         '@type': 'ListItem',
         position: 3,
-        name: job.title,
+        name: cleanTitle,
         item: jobUrl,
       },
     ],
@@ -148,7 +133,7 @@ export default function JobSchema({ job }: JobSchemaProps) {
   const hiringOrg: any = {
     '@type': 'Organization',
     name: companyName,
-    sameAs: job.company?.website || companyProfileUrl,
+    sameAs: normalizeWebsiteUrl(job.company?.website, companyProfileUrl),
     logo: job.company?.logo
       ? (job.company.logo.startsWith('http') ? job.company.logo : `${SITE_URL}${job.company.logo}`)
       : `${SITE_URL}/images/logo.png`,
@@ -156,7 +141,6 @@ export default function JobSchema({ job }: JobSchemaProps) {
 
   const workMode = (job.workMode || '').toUpperCase()
   const isRemote = workMode === 'REMOTE'
-  const isHybrid = workMode === 'HYBRID'
   const locality =
     job.city ||
     (typeof job.location === 'string' ? job.location : job.location?.city) ||
@@ -170,7 +154,7 @@ export default function JobSchema({ job }: JobSchemaProps) {
   const jobPostingSchema: any = {
     '@context': 'https://schema.org',
     '@type': 'JobPosting',
-    title: job.title,
+    title: cleanTitle,
     description: buildFullJobHtmlDescription(job),
     identifier: {
       '@type': 'PropertyValue',
@@ -195,30 +179,25 @@ export default function JobSchema({ job }: JobSchemaProps) {
       name: 'India',
     }
   } else {
+    const address: Record<string, string> = {
+      '@type': 'PostalAddress',
+      streetAddress,
+      addressLocality: locality,
+      addressRegion: region,
+      addressCountry: 'IN',
+    }
+    const postalCode = anyJob.postalCode || (typeof job.location === 'object' ? (job.location as any)?.postalCode : null)
+    if (postalCode) {
+      address.postalCode = String(postalCode)
+    }
     jobPostingSchema.jobLocation = {
       '@type': 'Place',
-      address: {
-        '@type': 'PostalAddress',
-        streetAddress,
-        addressLocality: locality,
-        addressRegion: region,
-        addressCountry: 'IN',
-      },
-    }
-    if (isHybrid) {
-      jobPostingSchema.jobLocationType = 'TELECOMMUTE'
-      jobPostingSchema.applicantLocationRequirements = {
-        '@type': 'Country',
-        name: 'India',
-      }
+      address,
     }
   }
 
-  const minSal = Number(job.salaryMin ?? job.minSalary ?? 0)
-  const maxSal = Number(job.salaryMax ?? job.maxSalary ?? 0)
-  if (job.showSalary !== false && (minSal > 0 || maxSal > 0)) {
-    const min = minSal > 0 ? minSal : maxSal
-    const max = maxSal > 0 ? maxSal : minSal
+  const { min, max } = normalizeSalaryBounds(job.salaryMin ?? job.minSalary, job.salaryMax ?? job.maxSalary)
+  if (job.showSalary !== false && (min > 0 || max > 0)) {
     const unitText = mapSalaryUnitText(job.salaryPeriod)
 
     const quantValue: any = {
@@ -228,8 +207,8 @@ export default function JobSchema({ job }: JobSchemaProps) {
     if (min === max) {
       quantValue.value = min
     } else {
-      quantValue.minValue = Math.min(min, max)
-      quantValue.maxValue = Math.max(min, max)
+      quantValue.minValue = min
+      quantValue.maxValue = max
     }
 
     jobPostingSchema.baseSalary = {

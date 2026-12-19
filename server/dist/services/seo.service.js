@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.inspectUrlWithGoogleSearchConsole = exports.submitUrlToGoogleIndexingApi = exports.processIndexingQueueBatch = exports.submitUrlsToIndexNow = exports.enqueueUrlsForIndexing = exports.validateRobotsTxtContent = exports.generateMasterSitemapXml = exports.generateSectionSitemapXml = exports.generateSitemapIndexXml = exports.getAllJobSchemasValidation = exports.regenerateJobSchemaAndAudit = exports.onBlogDeleted = exports.onBlogPublished = exports.onJobRemovedOrExpired = exports.onJobPublished = exports.validateJobPostingSchema = exports.buildJobBreadcrumbsSchema = exports.buildJobPostingSchema = exports.cleanJobDescriptionForSchema = exports.mapEmploymentTypeToSchema = exports.ensureSeoCatalogInitialized = exports.syncAllPublicPagesToCatalog = exports.calculatePageSeoAudit = exports.getOrCreateSeoGlobalSettings = exports.resolveProductionSiteUrl = void 0;
+exports.inspectUrlWithGoogleSearchConsole = exports.submitUrlToGoogleIndexingApi = exports.processIndexingQueueBatch = exports.submitUrlsToIndexNow = exports.enqueueAllActiveJobsForIndexing = exports.enqueueUrlsForIndexing = exports.validateRobotsTxtContent = exports.generateMasterSitemapXml = exports.generateSectionSitemapXml = exports.generateSitemapIndexXml = exports.getAllJobSchemasValidation = exports.regenerateJobSchemaAndAudit = exports.onBlogDeleted = exports.onBlogPublished = exports.onJobRemovedOrExpired = exports.onJobPublished = exports.validateJobPostingSchema = exports.buildJobBreadcrumbsSchema = exports.buildJobPostingSchema = exports.normalizeJobTitleForSeo = exports.cleanJobDescriptionForSchema = exports.mapEmploymentTypeToSchema = exports.ensureSeoCatalogInitialized = exports.syncAllPublicPagesToCatalog = exports.calculatePageSeoAudit = exports.getOrCreateSeoGlobalSettings = exports.resolveProductionSiteUrl = void 0;
 const prisma_1 = require("../lib/prisma");
 const crypto_1 = __importDefault(require("crypto"));
 // ─── 1. GLOBAL SETTINGS ───────────────────────────────────────────────────────
@@ -392,11 +392,16 @@ const syncAllPublicPagesToCatalog = async () => {
             },
         });
     }
-    // 2. Published Jobs
+    // 2. Published Jobs (strictly active and non-expired)
+    const now = new Date();
     const jobs = await prisma_1.prisma.job.findMany({
         where: {
             status: { in: ['PUBLISHED', 'FEATURED'] },
             deletedAt: null,
+            AND: [
+                { OR: [{ applicationDeadline: null }, { applicationDeadline: { gt: now } }] },
+                { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+            ],
         },
         include: {
             company: true,
@@ -404,14 +409,17 @@ const syncAllPublicPagesToCatalog = async () => {
             category: true,
         },
     });
+    const activeJobUrls = new Set();
     for (const job of jobs) {
         const jobUrl = `/jobs/${job.slug}`;
+        activeJobUrls.add(jobUrl);
+        const cleanJobTitle = (0, exports.normalizeJobTitleForSeo)(job.title);
         const companyName = job.company?.name || 'Top Employer';
         const locationCity = job.city || job.location?.city || 'Guwahati';
         const locationState = job.state || job.location?.state || 'Assam';
-        const defaultTitle = job.seoTitle || `${job.title} at ${companyName} — Jobs in ${locationCity}, ${locationState}`;
+        const defaultTitle = job.seoTitle || `${cleanJobTitle} at ${companyName} — Jobs in ${locationCity}, ${locationState}`;
         const defaultDesc = job.seoDescription ||
-            `Apply for ${job.title} vacancy at ${companyName} in ${locationCity}, ${locationState}. ${job.experienceMin !== null && job.experienceMin !== undefined ? `${job.experienceMin}+ yrs experience.` : ''} Apply online on Career Wings.`;
+            `Apply for ${cleanJobTitle} vacancy at ${companyName} in ${locationCity}, ${locationState}. ${job.experienceMin !== null && job.experienceMin !== undefined ? `${job.experienceMin}+ yrs experience.` : ''} Apply online on Career Wings.`;
         const jobSchema = (0, exports.buildJobPostingSchema)(job, siteUrl);
         const audit = (0, exports.calculatePageSeoAudit)({
             url: jobUrl,
@@ -425,16 +433,19 @@ const syncAllPublicPagesToCatalog = async () => {
         await prisma_1.prisma.seoPage.upsert({
             where: { url: jobUrl },
             update: {
-                name: `${job.title} — ${companyName}`,
+                name: `${cleanJobTitle} — ${companyName}`,
                 pageType: 'JOB_DETAIL',
                 entityId: job.id,
+                isIndexable: true,
+                isFollowable: true,
+                inSitemap: true,
                 seoScore: audit.score,
                 seoAuditResults: JSON.stringify(audit),
                 structuredData: JSON.stringify(jobSchema),
             },
             create: {
                 url: jobUrl,
-                name: `${job.title} — ${companyName}`,
+                name: `${cleanJobTitle} — ${companyName}`,
                 pageType: 'JOB_DETAIL',
                 entityId: job.id,
                 seoTitle: defaultTitle,
@@ -451,12 +462,35 @@ const syncAllPublicPagesToCatalog = async () => {
             },
         });
     }
+    // Prune orphaned/hard-deleted/expired JOB_DETAIL rows so 404 URLs never stay in sitemaps
+    const existingJobPages = await prisma_1.prisma.seoPage.findMany({
+        where: {
+            pageType: 'JOB_DETAIL',
+            OR: [{ isIndexable: true }, { inSitemap: true }],
+        },
+        select: { id: true, url: true },
+    });
+    const staleJobPageIds = existingJobPages
+        .filter((p) => !activeJobUrls.has(p.url))
+        .map((p) => p.id);
+    if (staleJobPageIds.length > 0) {
+        await prisma_1.prisma.seoPage.updateMany({
+            where: { id: { in: staleJobPageIds } },
+            data: {
+                isIndexable: false,
+                inSitemap: false,
+                indexStatus: 'NOT_INDEXED',
+            },
+        });
+    }
     // 3. Companies
     const companies = await prisma_1.prisma.company.findMany({
         where: { deletedAt: null },
     });
+    const activeCompanyUrls = new Set();
     for (const comp of companies) {
         const compUrl = `/companies/${comp.slug}`;
+        activeCompanyUrls.add(compUrl);
         const compTitle = `${comp.name} Careers, Jobs & Company Profile | Career Wings`;
         const compDesc = `Explore open vacancies, job opportunities, and company information for ${comp.name} in Assam and Northeast India.`;
         const audit = (0, exports.calculatePageSeoAudit)({
@@ -473,6 +507,9 @@ const syncAllPublicPagesToCatalog = async () => {
                 name: `${comp.name} Profile`,
                 pageType: 'COMPANY_DETAIL',
                 entityId: comp.id,
+                isIndexable: true,
+                isFollowable: true,
+                inSitemap: true,
                 seoScore: audit.score,
                 seoAuditResults: JSON.stringify(audit),
             },
@@ -491,6 +528,26 @@ const syncAllPublicPagesToCatalog = async () => {
                 sitemapChangeFreq: 'weekly',
                 seoScore: audit.score,
                 seoAuditResults: JSON.stringify(audit),
+            },
+        });
+    }
+    const existingCompanyPages = await prisma_1.prisma.seoPage.findMany({
+        where: {
+            pageType: 'COMPANY_DETAIL',
+            OR: [{ isIndexable: true }, { inSitemap: true }],
+        },
+        select: { id: true, url: true },
+    });
+    const staleCompanyPageIds = existingCompanyPages
+        .filter((p) => !activeCompanyUrls.has(p.url))
+        .map((p) => p.id);
+    if (staleCompanyPageIds.length > 0) {
+        await prisma_1.prisma.seoPage.updateMany({
+            where: { id: { in: staleCompanyPageIds } },
+            data: {
+                isIndexable: false,
+                inSitemap: false,
+                indexStatus: 'NOT_INDEXED',
             },
         });
     }
@@ -584,6 +641,8 @@ const syncAllPublicPagesToCatalog = async () => {
             OR: [
                 { deletedAt: { not: null } },
                 { status: { notIn: ['PUBLISHED', 'FEATURED'] } },
+                { applicationDeadline: { lte: now } },
+                { expiresAt: { lte: now } },
             ],
         },
         select: { slug: true },
@@ -604,8 +663,10 @@ const syncAllPublicPagesToCatalog = async () => {
         const blogPosts = await prisma_1.prisma.blogPost.findMany({
             where: { isPublished: true },
         });
+        const activeBlogUrls = new Set();
         for (const post of blogPosts) {
             const postUrl = `/blog/${post.slug}`;
+            activeBlogUrls.add(postUrl);
             const postTitle = `${post.title} | Career Wings Blog`;
             const postDesc = (post.excerpt || post.title).slice(0, 160);
             const ogImg = post.coverImage
@@ -675,6 +736,22 @@ const syncAllPublicPagesToCatalog = async () => {
                     seoScore: audit.score,
                     seoAuditResults: JSON.stringify(audit),
                 },
+            });
+        }
+        const existingBlogPages = await prisma_1.prisma.seoPage.findMany({
+            where: {
+                pageType: 'BLOG_POST',
+                OR: [{ isIndexable: true }, { inSitemap: true }],
+            },
+            select: { id: true, url: true },
+        });
+        const staleBlogIds = existingBlogPages
+            .filter((p) => !activeBlogUrls.has(p.url))
+            .map((p) => p.id);
+        if (staleBlogIds.length > 0) {
+            await prisma_1.prisma.seoPage.updateMany({
+                where: { id: { in: staleBlogIds } },
+                data: { isIndexable: false, inSitemap: false, indexStatus: 'NOT_INDEXED' },
             });
         }
     }
@@ -750,12 +827,57 @@ const mapSalaryUnitToSchema = (period) => {
         return 'DAY';
     return 'MONTH';
 };
+const TITLE_ACRONYMS = new Set([
+    'HR', 'IT', 'CSE', 'BPO', 'KPO', 'MIS', 'SEO', 'SEM', 'SMM', 'UI', 'UX', 'QA',
+    'GST', 'TDS', 'CRM', 'ERP', 'GM', 'AGM', 'DGM', 'CEO', 'CTO', 'CFO', 'COO',
+    'VP', 'AVP', 'AI', 'ML', 'CA', 'CS', 'ICWA', 'CMA', 'LLB', 'LLM', 'MBA', 'BBA',
+    'MCA', 'BCA', 'BTECH', 'MTECH', 'RN', 'ICU', 'OPD', 'OT', 'NICU', 'EPC', 'FMCG',
+    'BFSI', 'NBFC', 'CNC', 'CAD', 'CAM', 'PHP', 'SQL', 'AWS', 'API', 'AC', 'HV',
+    'LV', 'MEP', 'BD', 'BDE', 'BDM', 'TL', 'PRO', 'PA', 'EA', 'ASM', 'RSM', 'TSM',
+    'ZSM', 'DTP', 'MIS', 'TALLY', 'ERP', 'KYC', 'AML', 'R&D', 'PR', 'CSR', 'EHS',
+]);
+const normalizeJobTitleForSeo = (rawTitle) => {
+    const collapsed = String(rawTitle || '').replace(/\s+/g, ' ').trim();
+    if (!collapsed)
+        return 'Job Opening';
+    const lettersOnly = collapsed.replace(/[^A-Za-z]/g, '');
+    const isAllCaps = lettersOnly.length >= 3 && lettersOnly === lettersOnly.toUpperCase();
+    if (!isAllCaps)
+        return collapsed;
+    return collapsed
+        .split(' ')
+        .map((word) => {
+        const stripped = word.replace(/[^A-Za-z0-9&]/g, '').toUpperCase();
+        if (TITLE_ACRONYMS.has(stripped)) {
+            return word.toUpperCase();
+        }
+        return word.replace(/[A-Za-z]+/g, (part) => {
+            const up = part.toUpperCase();
+            if (TITLE_ACRONYMS.has(up))
+                return up;
+            return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
+        });
+    })
+        .join(' ');
+};
+exports.normalizeJobTitleForSeo = normalizeJobTitleForSeo;
+const normalizeWebsiteUrl = (rawUrl, fallback) => {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed)
+        return fallback;
+    if (/^https?:\/\//i.test(trimmed))
+        return trimmed;
+    if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(trimmed))
+        return `https://${trimmed}`;
+    return fallback;
+};
 const buildJobPostingSchema = (job, siteUrl) => {
     const companyName = job.company?.name || 'Career Wings Verified Employer';
     const companyProfileUrl = job.company?.slug ? `${siteUrl}/companies/${job.company.slug}` : siteUrl;
     const locationCity = job.city || job.location?.city || 'Guwahati';
     const locationState = job.state || job.location?.state || 'Assam';
     const streetAddress = job.locationText || `${locationCity}, ${locationState}, India`;
+    const cleanTitle = (0, exports.normalizeJobTitleForSeo)(job.title);
     const datePosted = job.publishedAt
         ? new Date(job.publishedAt).toISOString()
         : new Date(job.createdAt || Date.now()).toISOString();
@@ -784,7 +906,7 @@ const buildJobPostingSchema = (job, siteUrl) => {
     const schema = {
         '@context': 'https://schema.org',
         '@type': 'JobPosting',
-        title: job.title,
+        title: cleanTitle,
         description: fullDescription,
         identifier: {
             '@type': 'PropertyValue',
@@ -797,7 +919,7 @@ const buildJobPostingSchema = (job, siteUrl) => {
         hiringOrganization: {
             '@type': 'Organization',
             name: companyName,
-            sameAs: job.company?.website || companyProfileUrl,
+            sameAs: normalizeWebsiteUrl(job.company?.website, companyProfileUrl),
             logo: logoUrl,
         },
         url: `${siteUrl}/jobs/${job.slug}`,
@@ -805,7 +927,7 @@ const buildJobPostingSchema = (job, siteUrl) => {
     if (job.category?.name) {
         schema.occupationalCategory = job.category.name;
     }
-    // Location logic
+    // Location logic: Google strictly reserves TELECOMMUTE for 100% remote jobs (never HYBRID)
     const workMode = (job.workMode || '').toUpperCase();
     if (workMode === 'REMOTE') {
         schema.jobLocationType = 'TELECOMMUTE';
@@ -815,23 +937,21 @@ const buildJobPostingSchema = (job, siteUrl) => {
         };
     }
     else {
+        const postalAddress = {
+            '@type': 'PostalAddress',
+            streetAddress,
+            addressLocality: locationCity,
+            addressRegion: locationState,
+            addressCountry: 'IN',
+        };
+        const postalCode = job.postalCode || job.location?.postalCode;
+        if (postalCode) {
+            postalAddress.postalCode = String(postalCode);
+        }
         schema.jobLocation = {
             '@type': 'Place',
-            address: {
-                '@type': 'PostalAddress',
-                streetAddress,
-                addressLocality: locationCity,
-                addressRegion: locationState,
-                addressCountry: 'IN',
-            },
+            address: postalAddress,
         };
-        if (workMode === 'HYBRID') {
-            schema.jobLocationType = 'TELECOMMUTE';
-            schema.applicantLocationRequirements = {
-                '@type': 'Country',
-                name: 'India',
-            };
-        }
     }
     // Salary logic
     const minSal = Number(job.salaryMin ?? 0);
@@ -881,7 +1001,7 @@ const buildJobBreadcrumbsSchema = (job, siteUrl) => {
             {
                 '@type': 'ListItem',
                 position: 3,
-                name: job.title,
+                name: (0, exports.normalizeJobTitleForSeo)(job.title),
                 item: `${siteUrl}/jobs/${job.slug}`,
             },
         ],
@@ -920,6 +1040,14 @@ const validateJobPostingSchema = (schema, jobStatus) => {
     // Location check: either jobLocation or jobLocationType === 'TELECOMMUTE'
     if (!schema.jobLocation && schema.jobLocationType !== 'TELECOMMUTE') {
         missingFields.push('jobLocation (or jobLocationType TELECOMMUTE)');
+    }
+    // Content quality checks for Google for Jobs policy compliance
+    const plainDesc = String(schema.description || '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (plainDesc.length > 0 && plainDesc.length < 80) {
+        warnings.push(`Description is only ${plainDesc.length} chars — Google Jobs recommends detailed duties & qualifications (80+ chars).`);
     }
     // Warnings
     if (!schema.baseSalary) {
@@ -965,19 +1093,23 @@ const onJobPublished = async (jobId) => {
         const siteUrl = settings.siteUrl.replace(/\/$/, '');
         const job = await prisma_1.prisma.job.findUnique({
             where: { id: jobId },
-            include: { company: true, location: true },
+            include: { company: true, location: true, category: true },
         });
         if (!job)
             return;
         const jobUrl = `/jobs/${job.slug}`;
+        const cleanTitle = (0, exports.normalizeJobTitleForSeo)(job.title);
         const companyName = job.company?.name || 'Top Employer';
         const locationCity = job.city || job.location?.city || 'Guwahati';
         const locationState = job.state || job.location?.state || 'Assam';
-        const defaultTitle = job.seoTitle || `${job.title} at ${companyName} — Jobs in ${locationCity}, ${locationState}`;
+        const defaultTitle = job.seoTitle || `${cleanTitle} at ${companyName} — Jobs in ${locationCity}, ${locationState}`;
         const defaultDesc = job.seoDescription ||
-            `Apply for ${job.title} vacancy at ${companyName} in ${locationCity}, ${locationState}. Apply online on Career Wings.`;
+            `Apply for ${cleanTitle} vacancy at ${companyName} in ${locationCity}, ${locationState}. Apply online on Career Wings.`;
         const jobSchema = (0, exports.buildJobPostingSchema)(job, siteUrl);
-        const isAvailable = job.status === 'PUBLISHED' || job.status === 'FEATURED';
+        const now = new Date();
+        const notExpired = (!job.applicationDeadline || new Date(job.applicationDeadline) > now) &&
+            (!job.expiresAt || new Date(job.expiresAt) > now);
+        const isAvailable = (job.status === 'PUBLISHED' || job.status === 'FEATURED') && !job.deletedAt && notExpired;
         const audit = (0, exports.calculatePageSeoAudit)({
             url: jobUrl,
             seoTitle: defaultTitle,
@@ -990,10 +1122,11 @@ const onJobPublished = async (jobId) => {
         await prisma_1.prisma.seoPage.upsert({
             where: { url: jobUrl },
             update: {
-                name: `${job.title} — ${companyName}`,
+                name: `${cleanTitle} — ${companyName}`,
                 pageType: 'JOB_DETAIL',
                 entityId: job.id,
                 isIndexable: isAvailable,
+                isFollowable: isAvailable,
                 inSitemap: isAvailable,
                 seoScore: audit.score,
                 seoAuditResults: JSON.stringify(audit),
@@ -1001,7 +1134,7 @@ const onJobPublished = async (jobId) => {
             },
             create: {
                 url: jobUrl,
-                name: `${job.title} — ${companyName}`,
+                name: `${cleanTitle} — ${companyName}`,
                 pageType: 'JOB_DETAIL',
                 entityId: job.id,
                 seoTitle: defaultTitle,
@@ -1019,6 +1152,9 @@ const onJobPublished = async (jobId) => {
         });
         if (isAvailable && settings.autoSubmitPublishedJobs) {
             await (0, exports.enqueueUrlsForIndexing)([jobUrl], 'SYSTEM_AUTO_PUBLISH');
+            if (settings.gscConnected && settings.gscClientEmail && settings.gscPrivateKey) {
+                (0, exports.processIndexingQueueBatch)(5).catch((err) => console.warn('Immediate indexing batch notice:', err?.message || err));
+            }
         }
     }
     catch (err) {
@@ -1044,8 +1180,9 @@ const onJobRemovedOrExpired = async (jobId) => {
                 indexStatus: 'NOT_INDEXED',
             },
         });
-        if (settings.autoSubmitPublishedJobs && settings.gscConnected) {
+        if (settings.autoSubmitPublishedJobs && settings.gscConnected && settings.gscClientEmail && settings.gscPrivateKey) {
             await (0, exports.enqueueUrlsForIndexing)([jobUrl], 'SYSTEM_AUTO_REMOVE', 'REMOVE');
+            (0, exports.processIndexingQueueBatch)(5).catch((err) => console.warn('Immediate removal indexing batch notice:', err?.message || err));
         }
     }
     catch (err) {
@@ -1236,9 +1373,13 @@ const getAllJobSchemasValidation = async (params) => {
         const schema = (0, exports.buildJobPostingSchema)(job, siteUrl);
         const breadcrumbs = (0, exports.buildJobBreadcrumbsSchema)(job, siteUrl);
         const validation = (0, exports.validateJobPostingSchema)(schema, job.status);
+        const salMin = job.salaryMin || 0;
+        const salMax = job.salaryMax || 0;
+        const lo = salMin > 0 && salMax > 0 ? Math.min(salMin, salMax) : salMin || salMax;
+        const hi = salMin > 0 && salMax > 0 ? Math.max(salMin, salMax) : salMin || salMax;
         return {
             id: job.id,
-            title: job.title,
+            title: (0, exports.normalizeJobTitleForSeo)(job.title),
             slug: job.slug,
             url: jobUrl,
             absoluteUrl: `${siteUrl}${jobUrl}`,
@@ -1250,10 +1391,10 @@ const getAllJobSchemasValidation = async (params) => {
             employmentTypeMapped: (0, exports.mapEmploymentTypeToSchema)(job.jobType),
             status: job.status,
             showSalary: job.showSalary,
-            salaryRange: job.salaryMin && job.salaryMax
-                ? `₹${job.salaryMin.toLocaleString()} - ₹${job.salaryMax.toLocaleString()} / ${job.salaryPeriod || 'month'}`
-                : job.salaryMin
-                    ? `₹${job.salaryMin.toLocaleString()} / ${job.salaryPeriod || 'month'}`
+            salaryRange: lo > 0 && hi > 0 && lo !== hi
+                ? `₹${lo.toLocaleString()} - ₹${hi.toLocaleString()} / ${job.salaryPeriod || 'month'}`
+                : lo > 0
+                    ? `₹${lo.toLocaleString()} / ${job.salaryPeriod || 'month'}`
                     : 'Not Disclosed',
             datePosted: job.publishedAt ? new Date(job.publishedAt).toLocaleDateString() : new Date(job.createdAt).toLocaleDateString(),
             validThrough: job.applicationDeadline
@@ -1295,6 +1436,75 @@ const generateSitemapIndexXml = async () => {
     return xml;
 };
 exports.generateSitemapIndexXml = generateSitemapIndexXml;
+const buildSitemapLoc = (siteUrl, rawPathOrUrl) => {
+    const val = String(rawPathOrUrl || '/').trim();
+    if (/^https?:\/\//i.test(val))
+        return val;
+    return `${siteUrl}${val.startsWith('/') ? '' : '/'}${val}`;
+};
+const getLiveVerifiedSitemapPages = async (pageTypeFilter) => {
+    const pages = await prisma_1.prisma.seoPage.findMany({
+        where: {
+            isIndexable: true,
+            inSitemap: true,
+            ...(pageTypeFilter && pageTypeFilter.length > 0 ? { pageType: { in: pageTypeFilter } } : {}),
+        },
+        orderBy: [{ sitemapPriority: 'desc' }, { updatedAt: 'desc' }],
+    });
+    const needsJobFilter = !pageTypeFilter || pageTypeFilter.length === 0 || pageTypeFilter.includes('JOB_DETAIL');
+    const needsCompanyFilter = !pageTypeFilter || pageTypeFilter.length === 0 || pageTypeFilter.includes('COMPANY_DETAIL');
+    const needsBlogFilter = !pageTypeFilter || pageTypeFilter.length === 0 || pageTypeFilter.includes('BLOG_POST');
+    const now = new Date();
+    const [activeJobs, activeCompanies, activeBlogs] = await Promise.all([
+        needsJobFilter
+            ? prisma_1.prisma.job.findMany({
+                where: {
+                    status: { in: ['PUBLISHED', 'FEATURED'] },
+                    deletedAt: null,
+                    AND: [
+                        { OR: [{ applicationDeadline: null }, { applicationDeadline: { gt: now } }] },
+                        { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+                    ],
+                },
+                select: { slug: true },
+            })
+            : Promise.resolve(null),
+        needsCompanyFilter
+            ? prisma_1.prisma.company.findMany({ where: { deletedAt: null }, select: { slug: true } })
+            : Promise.resolve(null),
+        needsBlogFilter
+            ? prisma_1.prisma.blogPost.findMany({ where: { isPublished: true }, select: { slug: true } }).catch(() => null)
+            : Promise.resolve(null),
+    ]);
+    const activeJobUrls = activeJobs ? new Set(activeJobs.map((j) => `/jobs/${j.slug}`)) : null;
+    const activeCompanyUrls = activeCompanies ? new Set(activeCompanies.map((c) => `/companies/${c.slug}`)) : null;
+    const activeBlogUrls = activeBlogs ? new Set(activeBlogs.map((b) => `/blog/${b.slug}`)) : null;
+    const staleIds = [];
+    const filtered = pages.filter((p) => {
+        if (p.pageType === 'JOB_DETAIL' && activeJobUrls && !activeJobUrls.has(p.url)) {
+            staleIds.push(p.id);
+            return false;
+        }
+        if (p.pageType === 'COMPANY_DETAIL' && activeCompanyUrls && !activeCompanyUrls.has(p.url)) {
+            staleIds.push(p.id);
+            return false;
+        }
+        if (p.pageType === 'BLOG_POST' && activeBlogUrls && !activeBlogUrls.has(p.url)) {
+            staleIds.push(p.id);
+            return false;
+        }
+        return true;
+    });
+    if (staleIds.length > 0) {
+        prisma_1.prisma.seoPage
+            .updateMany({
+            where: { id: { in: staleIds } },
+            data: { isIndexable: false, inSitemap: false, indexStatus: 'NOT_INDEXED' },
+        })
+            .catch(() => { });
+    }
+    return filtered;
+};
 const generateSectionSitemapXml = async (section) => {
     await (0, exports.ensureSeoCatalogInitialized)();
     const settings = await (0, exports.getOrCreateSeoGlobalSettings)();
@@ -1325,18 +1535,11 @@ const generateSectionSitemapXml = async (section) => {
         default:
             pageTypeFilter = [];
     }
-    const pages = await prisma_1.prisma.seoPage.findMany({
-        where: {
-            isIndexable: true,
-            inSitemap: true,
-            ...(pageTypeFilter.length > 0 ? { pageType: { in: pageTypeFilter } } : {}),
-        },
-        orderBy: [{ sitemapPriority: 'desc' }, { updatedAt: 'desc' }],
-    });
+    const pages = await getLiveVerifiedSitemapPages(pageTypeFilter);
     let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
     xml += `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;
     for (const page of pages) {
-        const loc = `${siteUrl}${page.canonicalUrl || page.url}`;
+        const loc = buildSitemapLoc(siteUrl, page.canonicalUrl || page.url);
         const lastmod = page.updatedAt ? page.updatedAt.toISOString() : new Date().toISOString();
         const priority = page.sitemapPriority?.toFixed(1) || '0.7';
         const changefreq = page.sitemapChangeFreq || 'weekly';
@@ -1353,23 +1556,17 @@ const generateSectionSitemapXml = async (section) => {
 exports.generateSectionSitemapXml = generateSectionSitemapXml;
 const generateMasterSitemapXml = async () => {
     await (0, exports.ensureSeoCatalogInitialized)();
+    const pages = await getLiveVerifiedSitemapPages();
     // If count is greater than 500, serve as sitemapindex. Otherwise direct urlset
-    const count = await prisma_1.prisma.seoPage.count({
-        where: { isIndexable: true, inSitemap: true },
-    });
-    if (count > 500) {
+    if (pages.length > 500) {
         return (0, exports.generateSitemapIndexXml)();
     }
     const settings = await (0, exports.getOrCreateSeoGlobalSettings)();
     const siteUrl = settings.siteUrl.replace(/\/$/, '');
-    const pages = await prisma_1.prisma.seoPage.findMany({
-        where: { isIndexable: true, inSitemap: true },
-        orderBy: [{ sitemapPriority: 'desc' }, { updatedAt: 'desc' }],
-    });
     let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
     xml += `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;
     for (const page of pages) {
-        const loc = `${siteUrl}${page.canonicalUrl || page.url}`;
+        const loc = buildSitemapLoc(siteUrl, page.canonicalUrl || page.url);
         const lastmod = page.updatedAt ? page.updatedAt.toISOString() : new Date().toISOString();
         const priority = page.sitemapPriority?.toFixed(1) || '0.7';
         const changefreq = page.sitemapChangeFreq || 'weekly';
@@ -1456,6 +1653,36 @@ const enqueueUrlsForIndexing = async (urls, requestedBy = 'ADMIN', action = 'IND
     return queuedItems;
 };
 exports.enqueueUrlsForIndexing = enqueueUrlsForIndexing;
+const enqueueAllActiveJobsForIndexing = async (requestedBy = 'ADMIN') => {
+    await (0, exports.syncAllPublicPagesToCatalog)();
+    const now = new Date();
+    const jobs = await prisma_1.prisma.job.findMany({
+        where: {
+            status: { in: ['PUBLISHED', 'FEATURED'] },
+            deletedAt: null,
+            AND: [
+                { OR: [{ applicationDeadline: null }, { applicationDeadline: { gt: now } }] },
+                { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+            ],
+        },
+        select: { slug: true },
+        orderBy: { publishedAt: 'desc' },
+    });
+    const urls = jobs.map((j) => `/jobs/${j.slug}`);
+    const queued = await (0, exports.enqueueUrlsForIndexing)(urls, requestedBy, 'INDEX');
+    const settings = await (0, exports.getOrCreateSeoGlobalSettings)();
+    let batchResult = null;
+    if (settings.gscConnected && settings.gscClientEmail && settings.gscPrivateKey) {
+        batchResult = await (0, exports.processIndexingQueueBatch)(Math.min(50, urls.length || 20));
+    }
+    return {
+        totalActiveJobs: urls.length,
+        newlyQueued: queued.length,
+        batchResult,
+        gscConnected: Boolean(settings.gscConnected && settings.gscClientEmail && settings.gscPrivateKey),
+    };
+};
+exports.enqueueAllActiveJobsForIndexing = enqueueAllActiveJobsForIndexing;
 const submitUrlsToIndexNow = async (urls, settings) => {
     if (!settings?.bingApiKey || urls.length === 0)
         return;
@@ -1504,29 +1731,32 @@ const processIndexingQueueBatch = async (limit = 10) => {
         try {
             const normalizedItemUrl = item.url.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i, (0, exports.resolveProductionSiteUrl)(settings.siteUrl));
             const relativeUrl = new URL(normalizedItemUrl).pathname;
-            // Check if Google Search Console credentials exist
-            if (!settings.gscConnected && !settings.gscClientEmail && !settings.gscRefreshToken) {
-                // Record honest submission attempt: Not configured
+            // Require live Google Service Account credentials & enabled submission flag before marking as Google-submitted
+            const hasGscCredentials = Boolean(settings.gscConnected && settings.gscClientEmail && settings.gscPrivateKey);
+            if (!hasGscCredentials) {
+                const reasonMsg = 'Google Indexing API not configured: paste Service Account JSON and enable "Enable Live Google Indexing Submissions" in Admin > SEO > Google Search Console.';
                 await prisma_1.prisma.indexingQueue.update({
                     where: { id: item.id },
                     data: {
                         url: normalizedItemUrl,
-                        status: 'SUBMITTED',
+                        status: 'FAILED',
+                        errorMessage: reasonMsg,
                         lastResponse: JSON.stringify({
-                            status: 'LOCAL_SUBMITTED',
+                            status: 'GSC_NOT_CONNECTED',
                             timestamp: new Date().toISOString(),
-                            note: 'URL queued and marked for crawl. Direct Google API transmission is awaiting Google Search Console Service Account connection in Admin Settings.',
+                            note: reasonMsg,
                         }),
                     },
                 });
                 await prisma_1.prisma.seoPage.updateMany({
                     where: { url: relativeUrl },
                     data: {
-                        indexStatus: item.action === 'REMOVE' ? 'NOT_INDEXED' : 'SUBMITTED',
-                        lastSubmittedAt: new Date(),
+                        indexStatus: 'UNKNOWN',
                     },
                 });
-                submittedUrlsForIndexNow.push(normalizedItemUrl);
+                if (settings.bingApiKey) {
+                    submittedUrlsForIndexNow.push(normalizedItemUrl);
+                }
                 processedCount++;
                 continue;
             }

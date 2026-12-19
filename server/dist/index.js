@@ -151,6 +151,18 @@ app.use((0, morgan_1.default)(process.env.NODE_ENV === 'production' ? 'combined'
 app.use((0, cookie_parser_1.default)());
 app.use(express_1.default.json({ limit: '10mb' }));
 app.use(express_1.default.urlencoded({ extended: true, limit: '10mb' }));
+// 1.1 Canonical host redirect (www.careerwings.in -> https://careerwings.in)
+app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD')
+        return next();
+    const forwardedHost = req.headers['x-forwarded-host'] || '';
+    const rawHost = (forwardedHost.split(',')[0] || req.headers.host || '').trim().toLowerCase();
+    const hostNoPort = rawHost.split(':')[0];
+    if (hostNoPort === 'www.careerwings.in') {
+        return res.redirect(301, `https://careerwings.in${req.originalUrl || '/'}`);
+    }
+    return next();
+});
 // 2. Rate Limiting
 const isDev = process.env.NODE_ENV !== 'production';
 const generalLimiter = (0, express_rate_limit_1.default)({
@@ -338,26 +350,9 @@ const potentialClientDirs = [
 const clientDistDir = potentialClientDirs.find((dir) => fs_1.default.existsSync(path_1.default.join(dir, 'index.html')));
 if (clientDistDir) {
     console.log(`📦 Serving frontend static assets from: ${clientDistDir}`);
-    // Pre-render dynamic SEO meta tags & JSON-LD schema for search/social crawlers
-    app.get('*', async (req, res, next) => {
-        if (req.path.startsWith('/api') ||
-            req.path.startsWith('/uploads') ||
-            req.path === '/robots.txt' ||
-            req.path.startsWith('/sitemap') ||
-            !(0, seoRenderer_service_1.isCrawlerUserAgent)(req.headers['user-agent']) ||
-            /\.(js|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|json|xml|txt|pdf|webmanifest|html?)$/i.test(req.path)) {
-            return next();
-        }
-        try {
-            const { statusCode, html } = await (0, seoRenderer_service_1.renderSeoHtmlForPath)(req.originalUrl || req.path, (0, seoRenderer_service_1.getClientIndexHtmlTemplate)());
-            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-            return res.status(statusCode).type('text/html; charset=utf-8').send(html);
-        }
-        catch {
-            return next();
-        }
-    });
+    // Serve built static assets (index: false lets SSR route-meta handler serve "/" and SPA routes)
     app.use(express_1.default.static(clientDistDir, {
+        index: false,
         maxAge: '1d',
         etag: true,
         setHeaders: (res, filePath) => {
@@ -368,15 +363,25 @@ if (clientDistDir) {
             }
         },
     }));
-    // Catch-all route to serve React index.html for client-side routing
-    app.get('*', (req, res, next) => {
-        if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+    // Serve route-accurate SEO metadata, JobPosting JSON-LD, and semantic SSR content for all HTML requests
+    app.get('*', async (req, res, next) => {
+        if (req.path.startsWith('/api') ||
+            req.path.startsWith('/uploads') ||
+            req.path === '/robots.txt' ||
+            req.path.startsWith('/sitemap') ||
+            /\.(js|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|json|xml|txt|pdf|webmanifest|html?)$/i.test(req.path)) {
             return next();
         }
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.setHeader('Pragma', 'no-cache');
         res.setHeader('Expires', '0');
-        res.sendFile(path_1.default.join(clientDistDir, 'index.html'));
+        try {
+            const { statusCode, html } = await (0, seoRenderer_service_1.renderSeoHtmlForPath)(req.originalUrl || req.path, (0, seoRenderer_service_1.getClientIndexHtmlTemplate)());
+            return res.status(statusCode).type('text/html; charset=utf-8').send(html);
+        }
+        catch {
+            return res.sendFile(path_1.default.join(clientDistDir, 'index.html'));
+        }
     });
 }
 // 7. Error Handling

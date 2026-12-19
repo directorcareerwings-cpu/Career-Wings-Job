@@ -4,7 +4,9 @@ import { prisma } from '../lib/prisma';
 import {
   buildJobBreadcrumbsSchema,
   buildJobPostingSchema,
+  cleanJobDescriptionForSchema,
   getOrCreateSeoGlobalSettings,
+  normalizeJobTitleForSeo,
   resolveProductionSiteUrl,
 } from './seo.service';
 
@@ -28,11 +30,23 @@ export const FALLBACK_SEO_HTML = `<!DOCTYPE html>
   <body><div id="root"></div></body>
 </html>`;
 
+let cachedTemplateHtml: string | null = null;
+let cachedTemplatePath: string | null = null;
+let cachedTemplateMtimeMs = 0;
+
 export const getClientIndexHtmlTemplate = (): string => {
   const clientDistDir = resolveClientDistDir();
   if (!clientDistDir) return FALLBACK_SEO_HTML;
+  const indexPath = path.join(clientDistDir, 'index.html');
   try {
-    return fs.readFileSync(path.join(clientDistDir, 'index.html'), 'utf-8');
+    const stat = fs.statSync(indexPath);
+    if (cachedTemplateHtml && cachedTemplatePath === indexPath && cachedTemplateMtimeMs === stat.mtimeMs) {
+      return cachedTemplateHtml;
+    }
+    cachedTemplateHtml = fs.readFileSync(indexPath, 'utf-8');
+    cachedTemplatePath = indexPath;
+    cachedTemplateMtimeMs = stat.mtimeMs;
+    return cachedTemplateHtml;
   } catch {
     return FALLBACK_SEO_HTML;
   }
@@ -43,7 +57,7 @@ const DEFAULT_SITE_URL = 'https://careerwings.in';
 const DEFAULT_OG_IMAGE = `${DEFAULT_SITE_URL}/og-image.jpg`;
 
 export const CRAWLER_USER_AGENT_REGEX =
-  /(Googlebot|Google-InspectionTool|AdsBot-Google|Storebot-Google|bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|facebot|facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|Slackbot|TelegramBot|Applebot|Pinterestbot|Discordbot)/i;
+  /(Googlebot|Google-InspectionTool|GoogleOther|Google-Extended|APIs-Google|AdsBot-Google|Storebot-Google|Feedfetcher-Google|Google-Read-Aloud|bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|facebot|facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|Slackbot|TelegramBot|Applebot|Pinterestbot|Discordbot|SchemaValidator|W3C_Validator|Chrome-Lighthouse|HeadlessChrome)/i;
 
 export const isCrawlerUserAgent = (userAgent?: string | null): boolean =>
   Boolean(userAgent && CRAWLER_USER_AGENT_REGEX.test(userAgent));
@@ -112,6 +126,121 @@ const buildHomeSchemas = (siteUrl: string) => [
   },
 ];
 
+const toAbsoluteCanonical = (rawUrl: string | null | undefined, siteUrl: string, fallbackPath: string): string => {
+  const raw = (rawUrl || fallbackPath || '/').trim();
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return `${siteUrl}${raw.startsWith('/') ? '' : '/'}${raw}`;
+};
+
+const sanitizeSsrHtml = (html: string): string =>
+  String(html || '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
+
+const formatJobTypeLabel = (type?: string | null): string => {
+  const t = String(type || 'FULL_TIME').toUpperCase();
+  if (t === 'PART_TIME') return 'Part Time';
+  if (t === 'CONTRACT' || t === 'CONTRACTOR') return 'Contract';
+  if (t === 'INTERNSHIP' || t === 'INTERN') return 'Internship';
+  if (t === 'FREELANCE') return 'Freelance';
+  return 'Full Time';
+};
+
+const formatWorkModeLabel = (mode?: string | null): string => {
+  const m = String(mode || 'ON_SITE').toUpperCase();
+  if (m === 'REMOTE') return 'Remote';
+  if (m === 'HYBRID') return 'Hybrid';
+  return 'On-site';
+};
+
+const buildSsrJobBodyHtml = (job: any, isExpired: boolean, siteUrl: string): string => {
+  const cleanTitle = normalizeJobTitleForSeo(job.title);
+  const companyName = job.company?.name || 'Career Wings Employer';
+  const city = job.city || job.location?.city || 'Guwahati';
+  const state = job.state || job.location?.state || 'Assam';
+  const locationText = job.locationText || `${city}, ${state}, India`;
+  const jobTypeLabel = formatJobTypeLabel(job.jobType);
+  const workModeLabel = formatWorkModeLabel(job.workMode);
+
+  const rawMin = Number(job.salaryMin ?? 0);
+  const rawMax = Number(job.salaryMax ?? 0);
+  const lo = rawMin > 0 && rawMax > 0 ? Math.min(rawMin, rawMax) : rawMin || rawMax;
+  const hi = rawMin > 0 && rawMax > 0 ? Math.max(rawMin, rawMax) : rawMin || rawMax;
+  const periodLabel = String(job.salaryPeriod || 'MONTHLY').toUpperCase() === 'YEARLY' ? 'year' : 'month';
+  const salaryText =
+    job.showSalary !== false && lo > 0
+      ? lo === hi
+        ? `₹${lo.toLocaleString('en-IN')} / ${periodLabel}`
+        : `₹${lo.toLocaleString('en-IN')} - ₹${hi.toLocaleString('en-IN')} / ${periodLabel}`
+      : 'As per company norms';
+
+  const expMin = job.experienceMin ?? 0;
+  const expMax = job.experienceMax ?? 0;
+  const expText = expMax > 0 ? `${expMin} - ${expMax} years` : `${expMin}+ years`;
+
+  const postedDate = new Date(job.publishedAt || job.createdAt || Date.now()).toISOString().split('T')[0];
+  const validThroughDate = new Date(
+    job.applicationDeadline ||
+      job.expiresAt ||
+      new Date(job.publishedAt || job.createdAt || Date.now()).getTime() + 60 * 24 * 60 * 60 * 1000
+  )
+    .toISOString()
+    .split('T')[0];
+
+  const descParts: string[] = [];
+  const mainDesc = cleanJobDescriptionForSchema(job.description);
+  if (mainDesc) descParts.push(mainDesc);
+  const respHtml = cleanJobDescriptionForSchema(job.responsibilities);
+  if (respHtml) descParts.push(`<h2>Responsibilities</h2>${respHtml}`);
+  const reqHtml = cleanJobDescriptionForSchema(job.requirements);
+  if (reqHtml) descParts.push(`<h2>Requirements</h2>${reqHtml}`);
+  const benHtml = cleanJobDescriptionForSchema(job.benefits);
+  if (benHtml) descParts.push(`<h2>Benefits</h2>${benHtml}`);
+  const descHtml = sanitizeSsrHtml(
+    descParts.join('') || '<p>Full job details and online application available on Career Wings.</p>'
+  );
+
+  const skillsHtml = Array.isArray(job.jobSkills) && job.jobSkills.length > 0
+    ? `<section style="margin-top:20px;"><h2>Required Skills</h2><p>${job.jobSkills
+        .map((js: any) => escapeHtml(js.skill?.name || ''))
+        .filter(Boolean)
+        .join(', ')}</p></section>`
+    : '';
+
+  return `<main style="max-width:920px;margin:32px auto;padding:0 16px;font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;color:#0f172a;line-height:1.6;">
+    <nav aria-label="Breadcrumb" style="font-size:13px;color:#475569;margin-bottom:16px;">
+      <a href="${siteUrl}/">Home</a> &rsaquo; <a href="${siteUrl}/jobs">Jobs</a> &rsaquo; <span>${escapeHtml(cleanTitle)}</span>
+    </nav>
+    <article style="background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;">
+      ${
+        isExpired
+          ? `<div style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;padding:12px 16px;border-radius:10px;margin-bottom:16px;font-size:14px;"><strong>Notice:</strong> This job vacancy has expired or is no longer accepting new applications.</div>`
+          : ''
+      }
+      <h1 style="font-size:26px;font-weight:700;margin:0 0 8px 0;color:#0f172a;">${escapeHtml(cleanTitle)}</h1>
+      <p style="font-size:16px;font-weight:600;color:#2563eb;margin:0 0 16px 0;">${escapeHtml(companyName)}</p>
+      <dl style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;background:#f8fafc;padding:16px;border-radius:12px;margin:0 0 20px 0;font-size:14px;">
+        <div><dt style="color:#64748b;font-size:12px;">Location</dt><dd style="margin:2px 0 0 0;font-weight:600;">${escapeHtml(locationText)}</dd></div>
+        <div><dt style="color:#64748b;font-size:12px;">Employment Type</dt><dd style="margin:2px 0 0 0;font-weight:600;">${escapeHtml(jobTypeLabel)}</dd></div>
+        <div><dt style="color:#64748b;font-size:12px;">Work Mode</dt><dd style="margin:2px 0 0 0;font-weight:600;">${escapeHtml(workModeLabel)}</dd></div>
+        <div><dt style="color:#64748b;font-size:12px;">Salary</dt><dd style="margin:2px 0 0 0;font-weight:600;">${escapeHtml(salaryText)}</dd></div>
+        <div><dt style="color:#64748b;font-size:12px;">Experience</dt><dd style="margin:2px 0 0 0;font-weight:600;">${escapeHtml(expText)}</dd></div>
+        <div><dt style="color:#64748b;font-size:12px;">Posted / Apply By</dt><dd style="margin:2px 0 0 0;font-weight:600;">${escapeHtml(postedDate)} (Valid through ${escapeHtml(validThroughDate)})</dd></div>
+      </dl>
+      <section><h2>Job Description</h2>${descHtml}</section>
+      ${skillsHtml}
+      <div style="margin-top:24px;padding-top:16px;border-top:1px solid #e2e8f0;display:flex;gap:12px;flex-wrap:wrap;">
+        ${
+          isExpired
+            ? `<span style="padding:10px 18px;border-radius:10px;background:#f1f5f9;color:#64748b;font-weight:600;">Applications Closed</span>`
+            : `<a href="${siteUrl}/jobs/${escapeHtml(job.slug)}?apply=true" style="display:inline-block;padding:10px 20px;border-radius:10px;background:#ea580c;color:#ffffff;font-weight:700;text-decoration:none;">Apply Now</a>`
+        }
+        <a href="${siteUrl}/jobs" style="display:inline-block;padding:10px 18px;border-radius:10px;border:1px solid #cbd5e1;color:#334155;font-weight:600;text-decoration:none;">Browse More Jobs</a>
+      </div>
+    </article>
+  </main>`;
+};
+
 interface ResolvedSeoMeta {
   statusCode: number;
   title: string;
@@ -121,6 +250,7 @@ interface ResolvedSeoMeta {
   ogType: 'website' | 'article';
   ogImage: string;
   schemas: Record<string, any>[];
+  bodyHtml?: string;
 }
 
 export const renderSeoHtmlForPath = async (
@@ -136,6 +266,22 @@ export const renderSeoHtmlForPath = async (
     .catch(() => null);
   const verificationToken = verificationRow?.value?.trim() || '';
 
+  if (PRIVATE_ROUTE_REGEX.test(cleanPath)) {
+    const safeRobots = 'noindex,nofollow';
+    let html = htmlTemplate
+      .replace(/<meta\s+name="robots"[^>]*>/gi, '')
+      .replace(/<link\s+rel="canonical"[^>]*>/gi, '')
+      .replace(/<script\s+type="application\/ld\+json">[\s\S]*?<\/script>/gi, '');
+    const tags = [
+      `<meta data-rh="true" name="robots" content="${safeRobots}" />`,
+      verificationToken ? `<meta data-rh="true" name="google-site-verification" content="${escapeHtml(verificationToken)}" />` : '',
+    ]
+      .filter(Boolean)
+      .join('\n    ');
+    html = html.replace('</head>', `    ${tags}\n  </head>`);
+    return { statusCode: 200, html };
+  }
+
   const seoPage = await prisma.seoPage
     .findUnique({ where: { url: cleanPath } })
     .catch(() => null);
@@ -146,7 +292,7 @@ export const renderSeoHtmlForPath = async (
     description:
       seoPage?.seoDescription ||
       'Career Wings is Northeast India’s premier job portal. Browse thousands of verified jobs in Guwahati, Assam & Northeast India with zero placement fees.',
-    canonicalUrl: `${siteUrl}${seoPage?.canonicalUrl || cleanPath}`,
+    canonicalUrl: toAbsoluteCanonical(seoPage?.canonicalUrl, siteUrl, cleanPath),
     robots:
       seoPage && !seoPage.isIndexable
         ? 'noindex,nofollow'
@@ -164,18 +310,21 @@ export const renderSeoHtmlForPath = async (
   const locationSlugMatch = cleanPath.match(/^\/locations\/([^/]+)$/);
   const jobsInMatch = cleanPath.match(/^\/jobs-in-([^/]+)$/);
 
-  if (PRIVATE_ROUTE_REGEX.test(cleanPath)) {
-    resolved.robots = 'noindex,nofollow';
-  } else if (jobMatch) {
+  if (jobMatch) {
     const slug = decodeURIComponent(jobMatch[1]);
     const job = await prisma.job
       .findUnique({
         where: { slug },
-        include: { company: true, location: true, category: true },
+        include: {
+          company: true,
+          location: true,
+          category: true,
+          jobSkills: { include: { skill: true } },
+        },
       })
       .catch(() => null);
 
-    if (!job || job.deletedAt) {
+    if (!job || job.deletedAt || ['DRAFT', 'PENDING', 'REJECTED'].includes(job.status)) {
       resolved = {
         ...resolved,
         statusCode: 404,
@@ -183,23 +332,25 @@ export const renderSeoHtmlForPath = async (
         description: 'This job listing is no longer available on Career Wings.',
         robots: 'noindex,nofollow',
         schemas: [],
+        bodyHtml: `<main style="max-width:720px;margin:48px auto;padding:0 16px;font-family:system-ui,sans-serif;text-align:center;"><h1>Job Not Found</h1><p>This job listing is no longer available on Career Wings.</p><p><a href="${siteUrl}/jobs">Browse Active Jobs</a></p></main>`,
       };
     } else {
       const isExpired =
         (job.status !== 'PUBLISHED' && job.status !== 'FEATURED') ||
         Boolean(job.applicationDeadline && new Date(job.applicationDeadline).getTime() < Date.now()) ||
         Boolean(job.expiresAt && new Date(job.expiresAt).getTime() < Date.now());
+      const cleanTitle = normalizeJobTitleForSeo(job.title);
       const companyName = job.company?.name || 'Career Wings Employer';
       const city = job.city || job.location?.city || 'Guwahati';
       const state = job.state || job.location?.state || 'Assam';
 
       resolved = {
         statusCode: 200,
-        title: seoPage?.seoTitle || job.seoTitle || `${job.title} at ${companyName} | Career Wings`,
+        title: seoPage?.seoTitle || job.seoTitle || `${cleanTitle} at ${companyName} | Career Wings`,
         description:
           seoPage?.seoDescription ||
           job.seoDescription ||
-          `${job.title} vacancy at ${companyName} in ${city}, ${state}. Apply online on Career Wings.`,
+          `${cleanTitle} vacancy at ${companyName} in ${city}, ${state}. Apply online on Career Wings.`,
         canonicalUrl: `${siteUrl}/jobs/${job.slug}`,
         robots: isExpired
           ? 'noindex,nofollow'
@@ -209,8 +360,50 @@ export const renderSeoHtmlForPath = async (
         schemas: isExpired
           ? [buildJobBreadcrumbsSchema(job, siteUrl)]
           : [buildJobPostingSchema(job, siteUrl), buildJobBreadcrumbsSchema(job, siteUrl)],
+        bodyHtml: buildSsrJobBodyHtml(job, isExpired, siteUrl),
       };
     }
+  } else if (cleanPath === '/' || cleanPath === '/jobs') {
+    const now = new Date();
+    const recentJobs = await prisma.job
+      .findMany({
+        where: {
+          status: { in: ['PUBLISHED', 'FEATURED'] },
+          deletedAt: null,
+          AND: [
+            { OR: [{ applicationDeadline: null }, { applicationDeadline: { gt: now } }] },
+            { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+          ],
+        },
+        include: { company: { select: { name: true } } },
+        orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
+        take: 20,
+      })
+      .catch(() => []);
+
+    const listItems = recentJobs
+      .map(
+        (j) =>
+          `<li style="margin-bottom:8px;"><a href="${siteUrl}/jobs/${escapeHtml(j.slug)}">${escapeHtml(
+            normalizeJobTitleForSeo(j.title)
+          )}</a> — ${escapeHtml(j.company?.name || 'Career Wings')} (${escapeHtml(j.city || 'Guwahati')}, ${escapeHtml(
+            j.state || 'Assam'
+          )})</li>`
+      )
+      .join('');
+
+    resolved.bodyHtml = `<main style="max-width:960px;margin:32px auto;padding:0 16px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#0f172a;">
+      <h1>${escapeHtml(resolved.title)}</h1>
+      <p>${escapeHtml(resolved.description)}</p>
+      <nav style="margin:12px 0;display:flex;gap:14px;flex-wrap:wrap;">
+        <a href="${siteUrl}/jobs">All Jobs</a>
+        <a href="${siteUrl}/companies">Companies</a>
+        <a href="${siteUrl}/categories">Categories</a>
+        <a href="${siteUrl}/locations">Locations</a>
+        <a href="${siteUrl}/blog">Blog</a>
+      </nav>
+      ${listItems ? `<section><h2>Latest Verified Job Openings</h2><ul>${listItems}</ul></section>` : ''}
+    </main>`;
   } else if (companyMatch) {
     const slug = decodeURIComponent(companyMatch[1]);
     const company = await prisma.company
@@ -423,6 +616,10 @@ export const renderSeoHtmlForPath = async (
     .join('\n    ');
 
   html = html.replace('</head>', `    ${injectedTags}\n  </head>`);
+
+  if (resolved.bodyHtml) {
+    html = html.replace(/<div\s+id=["']root["']\s*>\s*<\/div>/i, `<div id="root">${resolved.bodyHtml}</div>`);
+  }
 
   return { statusCode: resolved.statusCode, html };
 };

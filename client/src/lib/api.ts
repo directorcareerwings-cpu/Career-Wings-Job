@@ -538,6 +538,7 @@ export const seoAPI = {
     api.put('/admin/seo/robots', data),
   getQueue: (params?: Record<string, unknown>) => api.get('/admin/seo/queue', { params }),
   enqueueUrls: (urls: string[]) => api.post('/admin/seo/queue/submit', { urls }),
+  submitAllJobs: () => api.post('/admin/seo/queue/submit-all-jobs'),
   processQueue: () => api.post('/admin/seo/queue/process'),
   retryQueueItem: (id: string) => api.post(`/admin/seo/queue/${id}/retry`),
   getGscConfig: () => api.get('/admin/seo/gsc'),
