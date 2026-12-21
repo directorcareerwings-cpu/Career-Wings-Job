@@ -9,7 +9,7 @@ import fs from 'fs';
 import { execSync } from 'child_process';
 import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 
 dotenv.config();
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -139,7 +139,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 const isDev = process.env.NODE_ENV !== 'production';
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: isDev ? 100000 : 1000,
+  limit: isDev ? 100000 : 1000,
   message: { success: false, message: 'Too many requests from this IP, please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,

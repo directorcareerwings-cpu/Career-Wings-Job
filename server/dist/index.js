@@ -47,7 +47,7 @@ const fs_1 = __importDefault(require("fs"));
 const child_process_1 = require("child_process");
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const dotenv_1 = __importDefault(require("dotenv"));
-const express_rate_limit_1 = __importDefault(require("express-rate-limit"));
+const express_rate_limit_1 = require("express-rate-limit");
 dotenv_1.default.config();
 dotenv_1.default.config({ path: path_1.default.resolve(__dirname, '../.env') });
 dotenv_1.default.config({ path: path_1.default.resolve(__dirname, '../../.env') });
@@ -165,9 +165,9 @@ app.use((req, res, next) => {
 });
 // 2. Rate Limiting
 const isDev = process.env.NODE_ENV !== 'production';
-const generalLimiter = (0, express_rate_limit_1.default)({
+const generalLimiter = (0, express_rate_limit_1.rateLimit)({
     windowMs: 15 * 60 * 1000,
-    max: isDev ? 100000 : 1000,
+    limit: isDev ? 100000 : 1000,
     message: { success: false, message: 'Too many requests from this IP, please try again later.' },
     standardHeaders: true,
     legacyHeaders: false,
