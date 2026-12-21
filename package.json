@@ -27,7 +27,7 @@
     "db:studio": "pnpm --filter career-wings-server db:studio"
   },
   "dependencies": {
-    "axios": "^1.7.9",
+    "axios": "^1.22.0",
     "razorpay": "^2.9.2"
   },
   "devDependencies": {
