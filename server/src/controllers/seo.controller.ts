@@ -4,11 +4,13 @@ import path from 'path';
 import { prisma } from '../lib/prisma';
 import { sendSuccess, sendPaginated } from '../lib/response';
 import { AppError } from '../lib/errors';
-import { invalidateCache } from '../lib/memoryCache';
+import { invalidateCache, getCached, setCached } from '../lib/memoryCache';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { renderSeoHtmlForPath } from '../services/seoRenderer.service';
 import {
   getOrCreateSeoGlobalSettings,
+  getSafeRobotsTxt,
+  invalidateSeoGlobalSettingsCache,
   calculatePageSeoAudit,
   syncAllPublicPagesToCatalog,
   generateSitemapIndexXml,
@@ -274,6 +276,7 @@ export const updateSeoPage = async (
 
     sendSuccess(res, updated, 'Page SEO metadata updated successfully');
     invalidateCache('seo_html:');
+    invalidateCache('sitemap_xml:');
   } catch (error) {
     next(error);
   }
@@ -351,6 +354,7 @@ export const bulkUpdateSeoPages = async (
 
     sendSuccess(res, { affectedCount }, `Bulk action "${action}" completed for ${affectedCount} pages.`);
     invalidateCache('seo_html:');
+    invalidateCache('sitemap_xml:');
   } catch (error) {
     next(error);
   }
@@ -364,6 +368,7 @@ export const syncAllPages = async (
   try {
     const result = await syncAllPublicPagesToCatalog();
     invalidateCache('seo_html:');
+    invalidateCache('sitemap_xml:');
     sendSuccess(res, result, 'Page catalog synchronized successfully');
   } catch (error) {
     next(error);
@@ -404,29 +409,36 @@ export const getMasterSitemapXml = async (req: Request, res: Response, next: Nex
   }
 };
 
-export const renderCrawlerSeoHtml = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const renderCrawlerSeoHtml = async (req: Request, res: Response): Promise<void> => {
+  const { getClientIndexHtmlTemplate } = await import('../services/seoRenderer.service');
+  const targetPath = String(req.query.path || req.headers['x-original-url'] || '/');
+  const htmlCacheKey = `seo_html:bot:${targetPath}`;
+  const cachedHtml = getCached<{ statusCode: number; html: string }>(htmlCacheKey);
+  if (cachedHtml) {
+    res.status(cachedHtml.statusCode).header('Content-Type', 'text/html; charset=utf-8').send(cachedHtml.html);
+    return;
+  }
+
+  const template = getClientIndexHtmlTemplate();
   try {
-    const { getClientIndexHtmlTemplate } = await import('../services/seoRenderer.service');
-    const targetPath = String(req.query.path || req.headers['x-original-url'] || '/');
-    const template = getClientIndexHtmlTemplate();
-    const { statusCode, html } = await renderSeoHtmlForPath(targetPath, template);
-    res.status(statusCode).header('Content-Type', 'text/html; charset=utf-8').send(html);
-  } catch (error) {
-    next(error);
+    const rendered = await renderSeoHtmlForPath(targetPath, template);
+    if (rendered.statusCode === 200) {
+      setCached(htmlCacheKey, rendered, 45);
+    }
+    res.status(rendered.statusCode).header('Content-Type', 'text/html; charset=utf-8').send(rendered.html);
+  } catch (error: any) {
+    console.warn('Crawler SSR fallback to index.html:', error?.message || error);
+    res.status(200).header('Content-Type', 'text/html; charset=utf-8').send(template);
   }
 };
 
 // ─── 4. ROBOTS.TXT CONTROLLER ─────────────────────────────────────────────────
 
-export const getRobotsTxt = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const settings = await getOrCreateSeoGlobalSettings();
-    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-    res.type('text/plain');
-    res.send(settings.robotsTxtContent || 'User-agent: *\nAllow: /\n');
-  } catch (error) {
-    next(error);
-  }
+export const getRobotsTxt = async (req: Request, res: Response): Promise<void> => {
+  const content = await getSafeRobotsTxt(1500);
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+  res.type('text/plain');
+  res.send(content);
 };
 
 export const updateRobotsTxt = async (
@@ -467,7 +479,7 @@ export const updateRobotsTxt = async (
       },
     });
 
-    invalidateCache('seo_global_settings');
+    invalidateSeoGlobalSettingsCache(updated.robotsTxtContent);
     sendSuccess(res, { content: updated.robotsTxtContent }, 'Robots.txt updated successfully');
   } catch (error) {
     next(error);
@@ -677,7 +689,7 @@ export const updateGscConfig = async (
       });
       invalidateCache('public_settings');
     }
-    invalidateCache('seo_global_settings');
+    invalidateSeoGlobalSettingsCache(updated.robotsTxtContent);
     invalidateCache('seo_html:');
 
     const verificationSetting = await prisma.adminSetting
@@ -765,8 +777,9 @@ export const updateGlobalSeoSettings = async (
       },
     });
 
-    invalidateCache('seo_global_settings');
+    invalidateSeoGlobalSettingsCache(updated.robotsTxtContent);
     invalidateCache('seo_html:');
+    invalidateCache('sitemap_xml:');
     sendSuccess(res, updated, 'Global SEO Settings updated successfully');
   } catch (error) {
     next(error);

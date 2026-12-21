@@ -230,6 +230,7 @@ const updateSeoPage = async (req, res, next) => {
         });
         (0, response_1.sendSuccess)(res, updated, 'Page SEO metadata updated successfully');
         (0, memoryCache_1.invalidateCache)('seo_html:');
+        (0, memoryCache_1.invalidateCache)('sitemap_xml:');
     }
     catch (error) {
         next(error);
@@ -294,6 +295,7 @@ const bulkUpdateSeoPages = async (req, res, next) => {
         });
         (0, response_1.sendSuccess)(res, { affectedCount }, `Bulk action "${action}" completed for ${affectedCount} pages.`);
         (0, memoryCache_1.invalidateCache)('seo_html:');
+        (0, memoryCache_1.invalidateCache)('sitemap_xml:');
     }
     catch (error) {
         next(error);
@@ -304,6 +306,7 @@ const syncAllPages = async (req, res, next) => {
     try {
         const result = await (0, seo_service_1.syncAllPublicPagesToCatalog)();
         (0, memoryCache_1.invalidateCache)('seo_html:');
+        (0, memoryCache_1.invalidateCache)('sitemap_xml:');
         (0, response_1.sendSuccess)(res, result, 'Page catalog synchronized successfully');
     }
     catch (error) {
@@ -347,30 +350,35 @@ const getMasterSitemapXml = async (req, res, next) => {
     }
 };
 exports.getMasterSitemapXml = getMasterSitemapXml;
-const renderCrawlerSeoHtml = async (req, res, next) => {
+const renderCrawlerSeoHtml = async (req, res) => {
+    const { getClientIndexHtmlTemplate } = await Promise.resolve().then(() => __importStar(require('../services/seoRenderer.service')));
+    const targetPath = String(req.query.path || req.headers['x-original-url'] || '/');
+    const htmlCacheKey = `seo_html:bot:${targetPath}`;
+    const cachedHtml = (0, memoryCache_1.getCached)(htmlCacheKey);
+    if (cachedHtml) {
+        res.status(cachedHtml.statusCode).header('Content-Type', 'text/html; charset=utf-8').send(cachedHtml.html);
+        return;
+    }
+    const template = getClientIndexHtmlTemplate();
     try {
-        const { getClientIndexHtmlTemplate } = await Promise.resolve().then(() => __importStar(require('../services/seoRenderer.service')));
-        const targetPath = String(req.query.path || req.headers['x-original-url'] || '/');
-        const template = getClientIndexHtmlTemplate();
-        const { statusCode, html } = await (0, seoRenderer_service_1.renderSeoHtmlForPath)(targetPath, template);
-        res.status(statusCode).header('Content-Type', 'text/html; charset=utf-8').send(html);
+        const rendered = await (0, seoRenderer_service_1.renderSeoHtmlForPath)(targetPath, template);
+        if (rendered.statusCode === 200) {
+            (0, memoryCache_1.setCached)(htmlCacheKey, rendered, 45);
+        }
+        res.status(rendered.statusCode).header('Content-Type', 'text/html; charset=utf-8').send(rendered.html);
     }
     catch (error) {
-        next(error);
+        console.warn('Crawler SSR fallback to index.html:', error?.message || error);
+        res.status(200).header('Content-Type', 'text/html; charset=utf-8').send(template);
     }
 };
 exports.renderCrawlerSeoHtml = renderCrawlerSeoHtml;
 // ─── 4. ROBOTS.TXT CONTROLLER ─────────────────────────────────────────────────
-const getRobotsTxt = async (req, res, next) => {
-    try {
-        const settings = await (0, seo_service_1.getOrCreateSeoGlobalSettings)();
-        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-        res.type('text/plain');
-        res.send(settings.robotsTxtContent || 'User-agent: *\nAllow: /\n');
-    }
-    catch (error) {
-        next(error);
-    }
+const getRobotsTxt = async (req, res) => {
+    const content = await (0, seo_service_1.getSafeRobotsTxt)(1500);
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    res.type('text/plain');
+    res.send(content);
 };
 exports.getRobotsTxt = getRobotsTxt;
 const updateRobotsTxt = async (req, res, next) => {
@@ -402,7 +410,7 @@ const updateRobotsTxt = async (req, res, next) => {
                 details: JSON.stringify({ warnings: validation.warnings, overridden: !!allowDangerousOverride }),
             },
         });
-        (0, memoryCache_1.invalidateCache)('seo_global_settings');
+        (0, seo_service_1.invalidateSeoGlobalSettingsCache)(updated.robotsTxtContent);
         (0, response_1.sendSuccess)(res, { content: updated.robotsTxtContent }, 'Robots.txt updated successfully');
     }
     catch (error) {
@@ -572,7 +580,7 @@ const updateGscConfig = async (req, res, next) => {
             });
             (0, memoryCache_1.invalidateCache)('public_settings');
         }
-        (0, memoryCache_1.invalidateCache)('seo_global_settings');
+        (0, seo_service_1.invalidateSeoGlobalSettingsCache)(updated.robotsTxtContent);
         (0, memoryCache_1.invalidateCache)('seo_html:');
         const verificationSetting = await prisma_1.prisma.adminSetting
             .findUnique({ where: { key: 'GOOGLE_SITE_VERIFICATION' } })
@@ -631,8 +639,9 @@ const updateGlobalSeoSettings = async (req, res, next) => {
                 bingApiKey: bingApiKey !== undefined ? bingApiKey : undefined,
             },
         });
-        (0, memoryCache_1.invalidateCache)('seo_global_settings');
+        (0, seo_service_1.invalidateSeoGlobalSettingsCache)(updated.robotsTxtContent);
         (0, memoryCache_1.invalidateCache)('seo_html:');
+        (0, memoryCache_1.invalidateCache)('sitemap_xml:');
         (0, response_1.sendSuccess)(res, updated, 'Global SEO Settings updated successfully');
     }
     catch (error) {

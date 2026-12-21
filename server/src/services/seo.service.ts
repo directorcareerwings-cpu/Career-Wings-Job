@@ -10,11 +10,13 @@ export const invalidatePublicJobCaches = () => {
   invalidateCache('public_top_companies');
   invalidateCache('public_companies');
   invalidateCache('seo_html:');
+  invalidateCache('sitemap_xml:');
 };
 
 export const invalidatePublicBlogCaches = () => {
   invalidateCache('public_blog_list');
   invalidateCache('seo_html:');
+  invalidateCache('sitemap_xml:');
 };
 
 export interface SeoAuditCheckResult {
@@ -86,86 +88,159 @@ const escapeXml = (str: string): string =>
     .replace(/'/g, '&apos;');
 
 let activeSeoSyncPromise: Promise<any> | null = null;
+let activeGlobalSettingsPromise: Promise<any> | null = null;
+let lastKnownRobotsTxt: string | null = null;
+
+export const invalidateSeoGlobalSettingsCache = (updatedRobotsTxt?: string | null): void => {
+  invalidateCache('seo_global_settings');
+  if (typeof updatedRobotsTxt === 'string' && updatedRobotsTxt.trim()) {
+    lastKnownRobotsTxt = updatedRobotsTxt;
+  } else if (updatedRobotsTxt === null) {
+    lastKnownRobotsTxt = null;
+  }
+};
 
 export const getOrCreateSeoGlobalSettings = async () => {
   const cached = getCached<any>('seo_global_settings');
-  if (cached) return cached;
-
-  let settings = await prisma.seoGlobalSetting.findUnique({
-    where: { key: 'GLOBAL' },
-  });
-
-  const targetSiteUrl = resolveProductionSiteUrl(process.env.CLIENT_URL);
-
-  if (!settings) {
-    settings = await prisma.seoGlobalSetting.create({
-      data: {
-        key: 'GLOBAL',
-        enableSeo: true,
-        enableSitemap: true,
-        enableIndexing: true,
-        defaultRobotsPolicy: 'index,follow',
-        defaultCanonicalPolicy: 'self',
-        autoSubmitPublishedJobs: true,
-        autoUpdateSitemap: true,
-        siteUrl: targetSiteUrl,
-        robotsTxtContent: buildDefaultRobotsTxt(targetSiteUrl),
-      },
-    });
-  } else {
-    const needsSiteUrlHeal =
-      isLocalHostUrl(settings.siteUrl) || /www\.careerwings\.in/i.test(settings.siteUrl || '');
-    const hasLegacyBlanketApiDisallow = Boolean(
-      settings.robotsTxtContent &&
-        /^\s*Disallow:\s*\/api\/\s*$/im.test(settings.robotsTxtContent) &&
-        !/Disallow:\s*\/api\/admin\//im.test(settings.robotsTxtContent)
-    );
-    // Strip private frontend page rules that hide noindex tags from crawlers
-    const hasLegacyPrivatePageDisallow = Boolean(
-      settings.robotsTxtContent &&
-        /^\s*Disallow:\s*\/forgot-password\s*$/im.test(settings.robotsTxtContent) &&
-        /^\s*Disallow:\s*\/reset-password\s*$/im.test(settings.robotsTxtContent) &&
-        /^\s*Disallow:\s*\/checkout\s*$/im.test(settings.robotsTxtContent)
-    );
-    const needsRobotsHeal =
-      !settings.robotsTxtContent ||
-      isLocalHostUrl(settings.robotsTxtContent) ||
-      hasLegacyBlanketApiDisallow ||
-      hasLegacyPrivatePageDisallow;
-
-    if (needsSiteUrlHeal || needsRobotsHeal) {
-      const healedSiteUrl = resolveProductionSiteUrl(settings.siteUrl);
-      let healedRobots =
-        settings.robotsTxtContent && !hasLegacyBlanketApiDisallow
-          ? isLocalHostUrl(settings.robotsTxtContent)
-            ? settings.robotsTxtContent.replace(/https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/gi, healedSiteUrl)
-            : settings.robotsTxtContent
-          : buildDefaultRobotsTxt(healedSiteUrl);
-
-      if (hasLegacyPrivatePageDisallow) {
-        healedRobots = healedRobots
-          .split(/\r?\n/)
-          .filter(
-            (line) =>
-              !/^\s*Disallow:\s*\/(?:admin\/|dashboard\/|employer\/|candidate\/|checkout|forgot-password|reset-password)\s*$/i.test(
-                line
-              )
-          )
-          .join('\n');
-      }
-
-      settings = await prisma.seoGlobalSetting.update({
-        where: { key: 'GLOBAL' },
-        data: {
-          siteUrl: healedSiteUrl,
-          robotsTxtContent: healedRobots,
-        },
-      });
-    }
+  if (cached) {
+    if (cached.robotsTxtContent) lastKnownRobotsTxt = cached.robotsTxtContent;
+    return cached;
   }
 
-  setCached('seo_global_settings', settings, 60);
-  return settings;
+  if (activeGlobalSettingsPromise) {
+    return activeGlobalSettingsPromise;
+  }
+
+  const loadFromDb = async () => {
+    let settings = await prisma.seoGlobalSetting.findUnique({
+      where: { key: 'GLOBAL' },
+    });
+
+    const targetSiteUrl = resolveProductionSiteUrl(process.env.CLIENT_URL);
+
+    if (!settings) {
+      settings = await prisma.seoGlobalSetting.upsert({
+        where: { key: 'GLOBAL' },
+        update: {},
+        create: {
+          key: 'GLOBAL',
+          enableSeo: true,
+          enableSitemap: true,
+          enableIndexing: true,
+          defaultRobotsPolicy: 'index,follow',
+          defaultCanonicalPolicy: 'self',
+          autoSubmitPublishedJobs: true,
+          autoUpdateSitemap: true,
+          siteUrl: targetSiteUrl,
+          robotsTxtContent: buildDefaultRobotsTxt(targetSiteUrl),
+        },
+      });
+    } else {
+      const needsSiteUrlHeal =
+        isLocalHostUrl(settings.siteUrl) || /www\.careerwings\.in/i.test(settings.siteUrl || '');
+      const hasLegacyBlanketApiDisallow = Boolean(
+        settings.robotsTxtContent &&
+          /^\s*Disallow:\s*\/api\/\s*$/im.test(settings.robotsTxtContent) &&
+          !/Disallow:\s*\/api\/admin\//im.test(settings.robotsTxtContent)
+      );
+      // Strip private frontend page rules that hide noindex tags from crawlers
+      const hasLegacyPrivatePageDisallow = Boolean(
+        settings.robotsTxtContent &&
+          /^\s*Disallow:\s*\/forgot-password\s*$/im.test(settings.robotsTxtContent) &&
+          /^\s*Disallow:\s*\/reset-password\s*$/im.test(settings.robotsTxtContent) &&
+          /^\s*Disallow:\s*\/checkout\s*$/im.test(settings.robotsTxtContent)
+      );
+      const needsRobotsHeal =
+        !settings.robotsTxtContent ||
+        isLocalHostUrl(settings.robotsTxtContent) ||
+        hasLegacyBlanketApiDisallow ||
+        hasLegacyPrivatePageDisallow;
+
+      if (needsSiteUrlHeal || needsRobotsHeal) {
+        const healedSiteUrl = resolveProductionSiteUrl(settings.siteUrl);
+        let healedRobots =
+          settings.robotsTxtContent && !hasLegacyBlanketApiDisallow
+            ? isLocalHostUrl(settings.robotsTxtContent)
+              ? settings.robotsTxtContent.replace(/https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/gi, healedSiteUrl)
+              : settings.robotsTxtContent
+            : buildDefaultRobotsTxt(healedSiteUrl);
+
+        if (hasLegacyPrivatePageDisallow) {
+          healedRobots = healedRobots
+            .split(/\r?\n/)
+            .filter(
+              (line) =>
+                !/^\s*Disallow:\s*\/(?:admin\/|dashboard\/|employer\/|candidate\/|checkout|forgot-password|reset-password)\s*$/i.test(
+                  line
+                )
+            )
+            .join('\n');
+        }
+
+        settings = await prisma.seoGlobalSetting.update({
+          where: { key: 'GLOBAL' },
+          data: {
+            siteUrl: healedSiteUrl,
+            robotsTxtContent: healedRobots,
+          },
+        });
+      }
+    }
+
+    if (settings.robotsTxtContent) {
+      lastKnownRobotsTxt = settings.robotsTxtContent;
+    }
+    setCached('seo_global_settings', settings, 300);
+    return settings;
+  };
+
+  let dbTimer: ReturnType<typeof setTimeout> | undefined;
+  const dbLookupPromise = loadFromDb();
+  dbLookupPromise.catch(() => {});
+  activeGlobalSettingsPromise = Promise.race([
+    dbLookupPromise,
+    new Promise<never>((_, reject) => {
+      dbTimer = setTimeout(() => reject(new Error('SEO global settings lookup timed out')), 3000);
+    }),
+  ]).finally(() => {
+    if (dbTimer) clearTimeout(dbTimer);
+    activeGlobalSettingsPromise = null;
+  });
+
+  return activeGlobalSettingsPromise;
+};
+
+/**
+ * Always returns valid robots.txt content within a bounded DB timeout so search
+ * crawlers never receive a 5xx server error on /robots.txt.
+ */
+export const getSafeRobotsTxt = async (timeoutMs = 1500): Promise<string> => {
+  const cached = getCached<any>('seo_global_settings');
+  if (cached?.robotsTxtContent) {
+    lastKnownRobotsTxt = cached.robotsTxtContent;
+    return cached.robotsTxtContent;
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const settingsPromise = getOrCreateSeoGlobalSettings();
+    settingsPromise.catch(() => {});
+    const settings = await Promise.race([
+      settingsPromise,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+      }),
+    ]);
+    if (settings?.robotsTxtContent) {
+      return settings.robotsTxtContent;
+    }
+  } catch (err: any) {
+    console.warn('robots.txt DB lookup fallback active:', err?.message || err);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+
+  return lastKnownRobotsTxt || buildDefaultRobotsTxt(resolveProductionSiteUrl(process.env.CLIENT_URL));
 };
 
 // ─── 2. SEO HEALTH CHECKER / AUDITOR ─────────────────────────────────────────
@@ -1550,6 +1625,9 @@ export const getAllJobSchemasValidation = async (params: { search?: string; stat
 // ─── 4. DYNAMIC XML SITEMAP GENERATION ────────────────────────────────────────
 
 export const generateSitemapIndexXml = async (): Promise<string> => {
+  const cachedXml = getCached<string>('sitemap_xml:index');
+  if (cachedXml) return cachedXml;
+
   await ensureSeoCatalogInitialized();
   const settings = await getOrCreateSeoGlobalSettings();
   const siteUrl = settings.siteUrl.replace(/\/$/, '');
@@ -1575,6 +1653,7 @@ export const generateSitemapIndexXml = async (): Promise<string> => {
   }
 
   xml += `</sitemapindex>`;
+  setCached('sitemap_xml:index', xml, 60);
   return xml;
 };
 
@@ -1655,12 +1734,17 @@ const getLiveVerifiedSitemapPages = async (pageTypeFilter?: string[]) => {
 };
 
 export const generateSectionSitemapXml = async (section: string): Promise<string> => {
+  const sectionKey = section.toLowerCase();
+  const cacheKey = `sitemap_xml:section:${sectionKey}`;
+  const cachedXml = getCached<string>(cacheKey);
+  if (cachedXml) return cachedXml;
+
   await ensureSeoCatalogInitialized();
   const settings = await getOrCreateSeoGlobalSettings();
   const siteUrl = settings.siteUrl.replace(/\/$/, '');
 
   let pageTypeFilter: string[] = [];
-  switch (section.toLowerCase()) {
+  switch (sectionKey) {
     case 'pages':
       pageTypeFilter = ['HOMEPAGE', 'JOB_LISTING', 'COMPANY_LISTING', 'CATEGORY_LISTING', 'LOCATION_LISTING', 'BLOG_LISTING', 'STATIC_PAGE'];
       break;
@@ -1706,16 +1790,22 @@ export const generateSectionSitemapXml = async (section: string): Promise<string
   }
 
   xml += `</urlset>`;
+  setCached(cacheKey, xml, 60);
   return xml;
 };
 
 export const generateMasterSitemapXml = async (): Promise<string> => {
+  const cachedXml = getCached<string>('sitemap_xml:master');
+  if (cachedXml) return cachedXml;
+
   await ensureSeoCatalogInitialized();
   const pages = await getLiveVerifiedSitemapPages();
 
   // If count is greater than 500, serve as sitemapindex. Otherwise direct urlset
   if (pages.length > 500) {
-    return generateSitemapIndexXml();
+    const indexXml = await generateSitemapIndexXml();
+    setCached('sitemap_xml:master', indexXml, 60);
+    return indexXml;
   }
 
   const settings = await getOrCreateSeoGlobalSettings();
@@ -1739,6 +1829,7 @@ export const generateMasterSitemapXml = async (): Promise<string> => {
   }
 
   xml += `</urlset>`;
+  setCached('sitemap_xml:master', xml, 60);
   return xml;
 };
 
