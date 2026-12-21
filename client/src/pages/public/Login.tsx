@@ -103,7 +103,7 @@ export default function Login() {
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="block text-sm font-medium text-slate-700">Password</label>
-                <Link to="/forgot-password" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
+                <Link to="/forgot-password" rel="nofollow" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
                   Forgot password?
                 </Link>
               </div>

@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.inspectUrlWithGoogleSearchConsole = exports.submitUrlToGoogleIndexingApi = exports.processIndexingQueueBatch = exports.submitUrlsToIndexNow = exports.enqueueAllActiveJobsForIndexing = exports.enqueueUrlsForIndexing = exports.validateRobotsTxtContent = exports.generateMasterSitemapXml = exports.generateSectionSitemapXml = exports.generateSitemapIndexXml = exports.getAllJobSchemasValidation = exports.regenerateJobSchemaAndAudit = exports.onBlogDeleted = exports.onBlogPublished = exports.onJobRemovedOrExpired = exports.onJobPublished = exports.validateJobPostingSchema = exports.buildJobBreadcrumbsSchema = exports.buildJobPostingSchema = exports.normalizeJobTitleForSeo = exports.cleanJobDescriptionForSchema = exports.mapEmploymentTypeToSchema = exports.ensureSeoCatalogInitialized = exports.syncAllPublicPagesToCatalog = exports.calculatePageSeoAudit = exports.getOrCreateSeoGlobalSettings = exports.resolveProductionSiteUrl = void 0;
+exports.inspectUrlWithGoogleSearchConsole = exports.submitUrlToGoogleIndexingApi = exports.processIndexingQueueBatch = exports.submitUrlsToIndexNow = exports.enqueueAllActiveJobsForIndexing = exports.enqueueUrlsForIndexing = exports.validateRobotsTxtContent = exports.generateMasterSitemapXml = exports.generateSectionSitemapXml = exports.generateSitemapIndexXml = exports.getAllJobSchemasValidation = exports.regenerateJobSchemaAndAudit = exports.onBlogDeleted = exports.onBlogPublished = exports.onJobRemovedOrExpired = exports.onJobPublished = exports.validateJobPostingSchema = exports.buildJobBreadcrumbsSchema = exports.buildJobPostingSchema = exports.normalizeJobTitleForSeo = exports.cleanJobDescriptionForSchema = exports.mapEmploymentTypeToSchema = exports.ensureSeoCatalogInitialized = exports.syncAllPublicPagesToCatalog = exports.calculatePageSeoAudit = exports.getOrCreateSeoGlobalSettings = exports.buildDefaultRobotsTxt = exports.resolveProductionSiteUrl = void 0;
 const prisma_1 = require("../lib/prisma");
 const crypto_1 = __importDefault(require("crypto"));
 // ─── 1. GLOBAL SETTINGS ───────────────────────────────────────────────────────
@@ -37,16 +37,10 @@ Disallow: /api/payments/
 Disallow: /api/chat/
 Disallow: /api/setup-db
 Disallow: /api/init-db
-Disallow: /admin/
-Disallow: /dashboard/
-Disallow: /employer/
-Disallow: /candidate/
-Disallow: /checkout
-Disallow: /forgot-password
-Disallow: /reset-password
 
 Sitemap: ${siteUrl}/sitemap.xml
 Sitemap: ${siteUrl}/sitemap-index.xml`;
+exports.buildDefaultRobotsTxt = buildDefaultRobotsTxt;
 const escapeXml = (str) => String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -71,7 +65,7 @@ const getOrCreateSeoGlobalSettings = async () => {
                 autoSubmitPublishedJobs: true,
                 autoUpdateSitemap: true,
                 siteUrl: targetSiteUrl,
-                robotsTxtContent: buildDefaultRobotsTxt(targetSiteUrl),
+                robotsTxtContent: (0, exports.buildDefaultRobotsTxt)(targetSiteUrl),
             },
         });
     }
@@ -80,16 +74,28 @@ const getOrCreateSeoGlobalSettings = async () => {
         const hasLegacyBlanketApiDisallow = Boolean(settings.robotsTxtContent &&
             /^\s*Disallow:\s*\/api\/\s*$/im.test(settings.robotsTxtContent) &&
             !/Disallow:\s*\/api\/admin\//im.test(settings.robotsTxtContent));
+        // Strip private frontend page rules that hide noindex tags from crawlers
+        const hasLegacyPrivatePageDisallow = Boolean(settings.robotsTxtContent &&
+            /^\s*Disallow:\s*\/forgot-password\s*$/im.test(settings.robotsTxtContent) &&
+            /^\s*Disallow:\s*\/reset-password\s*$/im.test(settings.robotsTxtContent) &&
+            /^\s*Disallow:\s*\/checkout\s*$/im.test(settings.robotsTxtContent));
         const needsRobotsHeal = !settings.robotsTxtContent ||
             isLocalHostUrl(settings.robotsTxtContent) ||
-            hasLegacyBlanketApiDisallow;
+            hasLegacyBlanketApiDisallow ||
+            hasLegacyPrivatePageDisallow;
         if (needsSiteUrlHeal || needsRobotsHeal) {
             const healedSiteUrl = (0, exports.resolveProductionSiteUrl)(settings.siteUrl);
-            const healedRobots = settings.robotsTxtContent && !hasLegacyBlanketApiDisallow
+            let healedRobots = settings.robotsTxtContent && !hasLegacyBlanketApiDisallow
                 ? isLocalHostUrl(settings.robotsTxtContent)
                     ? settings.robotsTxtContent.replace(/https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/gi, healedSiteUrl)
                     : settings.robotsTxtContent
-                : buildDefaultRobotsTxt(healedSiteUrl);
+                : (0, exports.buildDefaultRobotsTxt)(healedSiteUrl);
+            if (hasLegacyPrivatePageDisallow) {
+                healedRobots = healedRobots
+                    .split(/\r?\n/)
+                    .filter((line) => !/^\s*Disallow:\s*\/(?:admin\/|dashboard\/|employer\/|candidate\/|checkout|forgot-password|reset-password)\s*$/i.test(line))
+                    .join('\n');
+            }
             settings = await prisma_1.prisma.seoGlobalSetting.update({
                 where: { key: 'GLOBAL' },
                 data: {

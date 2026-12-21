@@ -7,6 +7,7 @@ const errors_1 = require("../lib/errors");
 const memoryCache_1 = require("../lib/memoryCache");
 const mysql_auto_init_1 = require("../lib/mysql-auto-init");
 const admin_controller_1 = require("./admin.controller");
+const seo_service_1 = require("../services/seo.service");
 const getStats = async (req, res, next) => {
     try {
         const [totalJobs, totalCompanies, totalCandidates] = await Promise.all([
@@ -373,12 +374,10 @@ const getSitemap = async (req, res, next) => {
 };
 exports.getSitemap = getSitemap;
 const getRobots = (req, res) => {
-    const baseUrl = (process.env.CLIENT_URL || 'https://careerwings.in')
-        .replace(/\/+$/, '')
-        .replace(/^https?:\/\/www\.careerwings\.in/i, 'https://careerwings.in');
+    const baseUrl = (0, seo_service_1.resolveProductionSiteUrl)(process.env.CLIENT_URL);
     res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     res.type('text/plain');
-    res.send(`User-agent: *\nAllow: /\nAllow: /api/jobs\nAllow: /api/companies\nAllow: /api/categories\nAllow: /api/locations\nAllow: /api/blog\nAllow: /api/settings\nAllow: /api/stats\nAllow: /api/packages\nAllow: /api/cool-places\nAllow: /api/education-master\nDisallow: /api/admin/\nDisallow: /api/auth/\nDisallow: /api/candidate/\nDisallow: /api/employer/\nDisallow: /api/payments/\nDisallow: /api/chat/\nDisallow: /admin/\nDisallow: /dashboard/\nDisallow: /employer/\nDisallow: /candidate/\nDisallow: /checkout\nDisallow: /forgot-password\nDisallow: /reset-password\n\nSitemap: ${baseUrl}/sitemap.xml\nSitemap: ${baseUrl}/sitemap-index.xml`);
+    res.send((0, seo_service_1.buildDefaultRobotsTxt)(baseUrl));
 };
 exports.getRobots = getRobots;
 // ---- COOL PLACES TO WORK ----

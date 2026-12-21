@@ -1945,7 +1945,7 @@ export default function AdminSEO() {
                     size="sm"
                     onClick={() => {
                       setRobotsContent(
-                        `User-agent: *\nAllow: /\nAllow: /api/jobs\nAllow: /api/companies\nAllow: /api/categories\nAllow: /api/locations\nAllow: /api/blog\nAllow: /api/settings\nAllow: /api/stats\nAllow: /api/packages\nAllow: /api/cool-places\nAllow: /api/education-master\nDisallow: /api/admin/\nDisallow: /api/auth/\nDisallow: /api/candidate/\nDisallow: /api/employer/\nDisallow: /api/payments/\nDisallow: /api/chat/\nDisallow: /api/setup-db\nDisallow: /api/init-db\nDisallow: /admin/\nDisallow: /dashboard/\nDisallow: /employer/\nDisallow: /candidate/\nDisallow: /checkout\nDisallow: /forgot-password\nDisallow: /reset-password\n\nSitemap: https://careerwings.in/sitemap.xml\nSitemap: https://careerwings.in/sitemap-index.xml`
+                        `User-agent: *\nAllow: /\nAllow: /api/jobs\nAllow: /api/companies\nAllow: /api/categories\nAllow: /api/locations\nAllow: /api/blog\nAllow: /api/settings\nAllow: /api/stats\nAllow: /api/packages\nAllow: /api/cool-places\nAllow: /api/education-master\nDisallow: /api/admin/\nDisallow: /api/auth/\nDisallow: /api/candidate/\nDisallow: /api/employer/\nDisallow: /api/payments/\nDisallow: /api/chat/\nDisallow: /api/setup-db\nDisallow: /api/init-db\n\nSitemap: https://careerwings.in/sitemap.xml\nSitemap: https://careerwings.in/sitemap-index.xml`
                       )
                       toast.success('Loaded safe default rules')
                     }}

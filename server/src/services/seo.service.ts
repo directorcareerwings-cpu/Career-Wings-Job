@@ -37,7 +37,7 @@ export const resolveProductionSiteUrl = (raw?: string | null): string => {
   return candidate.replace(/^https?:\/\/www\.careerwings\.in/i, 'https://careerwings.in');
 };
 
-const buildDefaultRobotsTxt = (siteUrl: string): string => `User-agent: *
+export const buildDefaultRobotsTxt = (siteUrl: string): string => `User-agent: *
 Allow: /
 Allow: /api/jobs
 Allow: /api/companies
@@ -57,13 +57,6 @@ Disallow: /api/payments/
 Disallow: /api/chat/
 Disallow: /api/setup-db
 Disallow: /api/init-db
-Disallow: /admin/
-Disallow: /dashboard/
-Disallow: /employer/
-Disallow: /candidate/
-Disallow: /checkout
-Disallow: /forgot-password
-Disallow: /reset-password
 
 Sitemap: ${siteUrl}/sitemap.xml
 Sitemap: ${siteUrl}/sitemap-index.xml`;
@@ -108,19 +101,39 @@ export const getOrCreateSeoGlobalSettings = async () => {
         /^\s*Disallow:\s*\/api\/\s*$/im.test(settings.robotsTxtContent) &&
         !/Disallow:\s*\/api\/admin\//im.test(settings.robotsTxtContent)
     );
+    // Strip private frontend page rules that hide noindex tags from crawlers
+    const hasLegacyPrivatePageDisallow = Boolean(
+      settings.robotsTxtContent &&
+        /^\s*Disallow:\s*\/forgot-password\s*$/im.test(settings.robotsTxtContent) &&
+        /^\s*Disallow:\s*\/reset-password\s*$/im.test(settings.robotsTxtContent) &&
+        /^\s*Disallow:\s*\/checkout\s*$/im.test(settings.robotsTxtContent)
+    );
     const needsRobotsHeal =
       !settings.robotsTxtContent ||
       isLocalHostUrl(settings.robotsTxtContent) ||
-      hasLegacyBlanketApiDisallow;
+      hasLegacyBlanketApiDisallow ||
+      hasLegacyPrivatePageDisallow;
 
     if (needsSiteUrlHeal || needsRobotsHeal) {
       const healedSiteUrl = resolveProductionSiteUrl(settings.siteUrl);
-      const healedRobots =
+      let healedRobots =
         settings.robotsTxtContent && !hasLegacyBlanketApiDisallow
           ? isLocalHostUrl(settings.robotsTxtContent)
             ? settings.robotsTxtContent.replace(/https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/gi, healedSiteUrl)
             : settings.robotsTxtContent
           : buildDefaultRobotsTxt(healedSiteUrl);
+
+      if (hasLegacyPrivatePageDisallow) {
+        healedRobots = healedRobots
+          .split(/\r?\n/)
+          .filter(
+            (line) =>
+              !/^\s*Disallow:\s*\/(?:admin\/|dashboard\/|employer\/|candidate\/|checkout|forgot-password|reset-password)\s*$/i.test(
+                line
+              )
+          )
+          .join('\n');
+      }
 
       settings = await prisma.seoGlobalSetting.update({
         where: { key: 'GLOBAL' },
