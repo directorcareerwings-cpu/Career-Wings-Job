@@ -33,7 +33,6 @@ import {
   Palette,
   Truck,
   Check,
-  Flame,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { Button } from '@/components/ui/Button'
@@ -274,35 +273,6 @@ function HeroSection() {
               </button>
             </div>
           </form>
-        </div>
-
-        {/* Trending Searches */}
-        <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs px-1">
-          <span className="text-slate-600 font-semibold flex items-center gap-1.5">
-            <Flame className="h-3.5 w-3.5 text-orange-500 fill-orange-500" />
-            Trending:
-          </span>
-          {[
-            'Software Engineer',
-            'Accountant Guwahati',
-            'Staff Nurse',
-            'Civil Engineer',
-            'Sales Executive',
-            'Teacher',
-            'Fresher Jobs',
-          ].map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => {
-                setKeyword(tag)
-                navigate(`/jobs?keyword=${encodeURIComponent(tag)}`)
-              }}
-              className="bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 font-medium px-3 py-1 rounded-full border border-slate-200/80 shadow-2xs hover:border-slate-300 transition-all cursor-pointer"
-            >
-              {tag}
-            </button>
-          ))}
         </div>
 
         {/* Stats Grid */}
