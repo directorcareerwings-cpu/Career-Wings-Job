@@ -384,13 +384,14 @@ if (clientDistDir) {
             return next();
         }
         res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-        const htmlCacheKey = `seo_html:${req.originalUrl || req.path}`;
+        const isBot = (0, seoRenderer_service_1.isCrawlerUserAgent)(req.headers['user-agent']);
+        const htmlCacheKey = `seo_html:${isBot ? 'bot' : 'web'}:${req.originalUrl || req.path}`;
         const cachedHtml = (0, memoryCache_1.getCached)(htmlCacheKey);
         if (cachedHtml) {
             return res.status(cachedHtml.statusCode).type('text/html; charset=utf-8').send(cachedHtml.html);
         }
         try {
-            const rendered = await (0, seoRenderer_service_1.renderSeoHtmlForPath)(req.originalUrl || req.path, (0, seoRenderer_service_1.getClientIndexHtmlTemplate)());
+            const rendered = await (0, seoRenderer_service_1.renderSeoHtmlForPath)(req.originalUrl || req.path, (0, seoRenderer_service_1.getClientIndexHtmlTemplate)(), { includeBodyHtml: isBot });
             if (rendered.statusCode === 200) {
                 (0, memoryCache_1.setCached)(htmlCacheKey, rendered, 45);
             }

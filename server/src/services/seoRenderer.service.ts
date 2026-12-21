@@ -255,8 +255,10 @@ interface ResolvedSeoMeta {
 
 export const renderSeoHtmlForPath = async (
   rawPath: string,
-  htmlTemplate: string
+  htmlTemplate: string,
+  options?: { includeBodyHtml?: boolean }
 ): Promise<{ statusCode: number; html: string }> => {
+  const includeBodyHtml = options?.includeBodyHtml !== false;
   const settings = await getOrCreateSeoGlobalSettings().catch(() => null);
   const siteUrl = resolveProductionSiteUrl(settings?.siteUrl);
   const cleanPath = normalizePath(rawPath);
@@ -360,10 +362,10 @@ export const renderSeoHtmlForPath = async (
         schemas: isExpired
           ? [buildJobBreadcrumbsSchema(job, siteUrl)]
           : [buildJobPostingSchema(job, siteUrl), buildJobBreadcrumbsSchema(job, siteUrl)],
-        bodyHtml: buildSsrJobBodyHtml(job, isExpired, siteUrl),
+        bodyHtml: includeBodyHtml ? buildSsrJobBodyHtml(job, isExpired, siteUrl) : undefined,
       };
     }
-  } else if (cleanPath === '/' || cleanPath === '/jobs') {
+  } else if (includeBodyHtml && (cleanPath === '/' || cleanPath === '/jobs')) {
     const now = new Date();
     const recentJobs = await prisma.job
       .findMany({
@@ -617,7 +619,7 @@ export const renderSeoHtmlForPath = async (
 
   html = html.replace('</head>', `    ${injectedTags}\n  </head>`);
 
-  if (resolved.bodyHtml) {
+  if (includeBodyHtml && resolved.bodyHtml) {
     html = html.replace(/<div\s+id=["']root["']\s*>\s*<\/div>/i, `<div id="root">${resolved.bodyHtml}</div>`);
   }
 

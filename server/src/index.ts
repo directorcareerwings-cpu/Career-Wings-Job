@@ -204,7 +204,7 @@ for (const dir of potentialUploadDirs) {
 }
 
 import { seoAdminRoutes, seoPublicRoutes } from './routes/seo.routes';
-import { getClientIndexHtmlTemplate, renderSeoHtmlForPath } from './services/seoRenderer.service';
+import { getClientIndexHtmlTemplate, isCrawlerUserAgent, renderSeoHtmlForPath } from './services/seoRenderer.service';
 
 // 4. Health Check
 app.get('/api/health', async (req: Request, res: Response) => {
@@ -381,7 +381,8 @@ if (clientDistDir) {
       return next();
     }
     res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-    const htmlCacheKey = `seo_html:${req.originalUrl || req.path}`;
+    const isBot = isCrawlerUserAgent(req.headers['user-agent'] as string);
+    const htmlCacheKey = `seo_html:${isBot ? 'bot' : 'web'}:${req.originalUrl || req.path}`;
     const cachedHtml = getCached<{ statusCode: number; html: string }>(htmlCacheKey);
     if (cachedHtml) {
       return res.status(cachedHtml.statusCode).type('text/html; charset=utf-8').send(cachedHtml.html);
@@ -389,7 +390,8 @@ if (clientDistDir) {
     try {
       const rendered = await renderSeoHtmlForPath(
         req.originalUrl || req.path,
-        getClientIndexHtmlTemplate()
+        getClientIndexHtmlTemplate(),
+        { includeBodyHtml: isBot }
       );
       if (rendered.statusCode === 200) {
         setCached(htmlCacheKey, rendered, 45);
