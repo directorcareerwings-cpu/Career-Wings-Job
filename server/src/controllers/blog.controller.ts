@@ -4,12 +4,19 @@ import { prisma, isMysqlConfigured } from '../lib/prisma';
 import { sendSuccess } from '../lib/response';
 import { AppError } from '../lib/errors';
 import { onBlogDeleted, onBlogPublished } from '../services/seo.service';
+import { getCached, setCached } from '../lib/memoryCache';
+
+let blogTableVerified = false;
+let blogSeedChecked = false;
 
 /**
  * Ensure BlogPost table exists in SQLite database (zero-dependency fail-safe)
  */
 export const ensureBlogPostTable = async (): Promise<void> => {
-  if (isMysqlConfigured()) return;
+  if (blogTableVerified || isMysqlConfigured()) {
+    blogTableVerified = true;
+    return;
+  }
   try {
     await prisma.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "BlogPost" (
@@ -38,6 +45,7 @@ export const ensureBlogPostTable = async (): Promise<void> => {
     await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "BlogPost_isPublished_idx" ON "BlogPost"("isPublished");`);
     await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "BlogPost_isFeatured_idx" ON "BlogPost"("isFeatured");`);
     await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "BlogPost_createdAt_idx" ON "BlogPost"("createdAt");`);
+    blogTableVerified = true;
   } catch (err) {
     console.warn('[BLOG TABLE INIT] Table setup notice:', err);
   }
@@ -214,6 +222,7 @@ const DEFAULT_POSTS = [
  * Seed default posts if BlogPost table is empty
  */
 export const seedDefaultBlogPostsIfEmpty = async (): Promise<void> => {
+  if (blogSeedChecked) return;
   try {
     await ensureBlogPostTable();
     const count = await prisma.blogPost.count();
@@ -226,6 +235,7 @@ export const seedDefaultBlogPostsIfEmpty = async (): Promise<void> => {
       }
       console.log('✔ [Blog Seed] 5 articles seeded successfully.');
     }
+    blogSeedChecked = true;
   } catch (err) {
     console.warn('[Blog Seed Warning]:', err);
   }
@@ -238,6 +248,12 @@ export const seedDefaultBlogPostsIfEmpty = async (): Promise<void> => {
  */
 export const getPublicBlogPosts = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const cacheKey = `public_blog_list:${req.originalUrl}`;
+    const cached = getCached<any>(cacheKey);
+    if (cached) {
+      return sendSuccess(res, cached);
+    }
+
     await ensureBlogPostTable();
     await seedDefaultBlogPostsIfEmpty();
 
@@ -295,7 +311,7 @@ export const getPublicBlogPosts = async (req: Request, res: Response, next: Next
       prisma.blogPost.count({ where }),
     ]);
 
-    return sendSuccess(res, {
+    const payload = {
       posts,
       pagination: {
         page,
@@ -303,7 +319,9 @@ export const getPublicBlogPosts = async (req: Request, res: Response, next: Next
         total,
         totalPages: Math.ceil(total / limit) || 1,
       },
-    });
+    };
+    setCached(cacheKey, payload, 60);
+    return sendSuccess(res, payload);
   } catch (err) {
     next(err);
   }

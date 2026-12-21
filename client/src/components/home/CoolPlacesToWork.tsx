@@ -72,6 +72,8 @@ function LogoCard({ logo }: { logo: CoolPlaceLogo }) {
           <img
             src={src}
             alt={logo.name}
+            loading="lazy"
+            decoding="async"
             onError={handleImgError}
             className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105 select-none"
           />
@@ -115,7 +117,7 @@ export default function CoolPlacesToWork() {
         <div className="pointer-events-none absolute right-0 top-0 h-full w-20 z-10 bg-gradient-to-l from-white to-transparent" />
         <div
           className="flex gap-4 px-4"
-          style={{ width: 'max-content', animation: 'coolMarquee 18s linear infinite' }}
+          style={{ width: 'max-content', animation: 'coolMarquee 18s linear infinite', willChange: 'transform' }}
           onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.animationPlayState = 'paused')}
           onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.animationPlayState = 'running')}
         >

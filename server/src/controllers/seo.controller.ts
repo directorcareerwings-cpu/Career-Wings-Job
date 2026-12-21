@@ -273,6 +273,7 @@ export const updateSeoPage = async (
     });
 
     sendSuccess(res, updated, 'Page SEO metadata updated successfully');
+    invalidateCache('seo_html:');
   } catch (error) {
     next(error);
   }
@@ -349,6 +350,7 @@ export const bulkUpdateSeoPages = async (
     });
 
     sendSuccess(res, { affectedCount }, `Bulk action "${action}" completed for ${affectedCount} pages.`);
+    invalidateCache('seo_html:');
   } catch (error) {
     next(error);
   }
@@ -361,6 +363,7 @@ export const syncAllPages = async (
 ): Promise<void> => {
   try {
     const result = await syncAllPublicPagesToCatalog();
+    invalidateCache('seo_html:');
     sendSuccess(res, result, 'Page catalog synchronized successfully');
   } catch (error) {
     next(error);
@@ -464,6 +467,7 @@ export const updateRobotsTxt = async (
       },
     });
 
+    invalidateCache('seo_global_settings');
     sendSuccess(res, { content: updated.robotsTxtContent }, 'Robots.txt updated successfully');
   } catch (error) {
     next(error);
@@ -673,6 +677,8 @@ export const updateGscConfig = async (
       });
       invalidateCache('public_settings');
     }
+    invalidateCache('seo_global_settings');
+    invalidateCache('seo_html:');
 
     const verificationSetting = await prisma.adminSetting
       .findUnique({ where: { key: 'GOOGLE_SITE_VERIFICATION' } })
@@ -759,6 +765,8 @@ export const updateGlobalSeoSettings = async (
       },
     });
 
+    invalidateCache('seo_global_settings');
+    invalidateCache('seo_html:');
     sendSuccess(res, updated, 'Global SEO Settings updated successfully');
   } catch (error) {
     next(error);

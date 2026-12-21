@@ -37,6 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
+const memoryCache_1 = require("../lib/memoryCache");
 const admin_controller_1 = require("../controllers/admin.controller");
 const auth_1 = require("../middleware/auth");
 const prisma_1 = require("../lib/prisma");
@@ -550,6 +551,9 @@ router.put('/companies/:id', async (req, res, next) => {
             },
         });
         (0, response_1.sendSuccess)(res, updated, 'Company updated successfully');
+        (0, memoryCache_1.invalidateCache)('public_companies');
+        (0, memoryCache_1.invalidateCache)('public_top_companies');
+        (0, memoryCache_1.invalidateCache)('seo_html:');
     }
     catch (error) {
         next(error);
@@ -565,6 +569,8 @@ router.put('/companies/:id/verify', async (req, res, next) => {
             data: { isVerified: !comp.isVerified },
         });
         (0, response_1.sendSuccess)(res, updated, `Company verification ${updated.isVerified ? 'enabled' : 'disabled'}`);
+        (0, memoryCache_1.invalidateCache)('public_companies');
+        (0, memoryCache_1.invalidateCache)('public_top_companies');
     }
     catch (error) {
         next(error);
@@ -580,6 +586,8 @@ router.put('/companies/:id/feature', async (req, res, next) => {
             data: { isFeatured: !comp.isFeatured },
         });
         (0, response_1.sendSuccess)(res, updated, `Company ${updated.isFeatured ? 'marked as featured' : 'removed from featured'}`);
+        (0, memoryCache_1.invalidateCache)('public_companies');
+        (0, memoryCache_1.invalidateCache)('public_top_companies');
     }
     catch (error) {
         next(error);
@@ -606,6 +614,10 @@ router.delete('/companies/:id', async (req, res, next) => {
             }),
         ]);
         (0, response_1.sendSuccess)(res, null, 'Company deleted successfully');
+        (0, memoryCache_1.invalidateCache)('public_companies');
+        (0, memoryCache_1.invalidateCache)('public_top_companies');
+        (0, memoryCache_1.invalidateCache)('public_stats');
+        (0, memoryCache_1.invalidateCache)('seo_html:');
     }
     catch (error) {
         next(error);

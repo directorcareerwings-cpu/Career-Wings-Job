@@ -1,4 +1,5 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { invalidateCache } from '../lib/memoryCache';
 import {
   getDashboard,
   getAdminCandidates,
@@ -662,6 +663,9 @@ router.put('/companies/:id', async (req: Request, res: Response, next: NextFunct
     });
 
     sendSuccess(res, updated, 'Company updated successfully');
+    invalidateCache('public_companies');
+    invalidateCache('public_top_companies');
+    invalidateCache('seo_html:');
   } catch (error) { next(error); }
 });
 
@@ -674,6 +678,8 @@ router.put('/companies/:id/verify', async (req: Request, res: Response, next: Ne
       data: { isVerified: !comp.isVerified },
     });
     sendSuccess(res, updated, `Company verification ${updated.isVerified ? 'enabled' : 'disabled'}`);
+    invalidateCache('public_companies');
+    invalidateCache('public_top_companies');
   } catch (error) { next(error); }
 });
 
@@ -686,6 +692,8 @@ router.put('/companies/:id/feature', async (req: Request, res: Response, next: N
       data: { isFeatured: !comp.isFeatured },
     });
     sendSuccess(res, updated, `Company ${updated.isFeatured ? 'marked as featured' : 'removed from featured'}`);
+    invalidateCache('public_companies');
+    invalidateCache('public_top_companies');
   } catch (error) { next(error); }
 });
 
@@ -711,6 +719,10 @@ router.delete('/companies/:id', async (req: Request, res: Response, next: NextFu
     ]);
 
     sendSuccess(res, null, 'Company deleted successfully');
+    invalidateCache('public_companies');
+    invalidateCache('public_top_companies');
+    invalidateCache('public_stats');
+    invalidateCache('seo_html:');
   } catch (error) { next(error); }
 });
 

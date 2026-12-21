@@ -43,9 +43,9 @@ import CompanyCard from '@/components/companies/CompanyCard'
 import SEOMeta from '@/components/seo/SEOMeta'
 import Header from '@/components/layout/Header'
 import Footer from '@/components/layout/Footer'
-import { jobsAPI, companiesAPI, categoriesAPI, publicAPI } from '@/lib/api'
+import { jobsAPI, companiesAPI, publicAPI } from '@/lib/api'
 import { JobCardSkeleton, Skeleton } from '@/components/ui/Spinner'
-import type { Job, Company, Category } from '@/types'
+import type { Job, Company } from '@/types'
 import toast from 'react-hot-toast'
 import CoolPlacesToWork from '@/components/home/CoolPlacesToWork'
 
@@ -162,6 +162,8 @@ function HeroSection() {
             <img
               src={heroBannerUrl}
               alt={publicSettings?.HERO_TITLE || 'Find The Right Job For Your Bright Future - Career Wings'}
+              fetchPriority="high"
+              decoding="async"
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).src = '/images/hero-banner.png'
               }}
@@ -174,6 +176,8 @@ function HeroSection() {
                 src="/images/hero-banner.png"
                 srcSet="/images/hero-banner-hd.png 2x, /images/hero-banner.png 1x"
                 alt="Find The Right Job For Your Bright Future - Career Wings"
+                fetchPriority="high"
+                decoding="async"
                 className="w-full h-auto object-cover block select-none rounded-2xl md:rounded-3xl"
                 style={{ imageRendering: '-webkit-optimize-contrast' }}
               />
@@ -487,12 +491,6 @@ function FeaturedJobs() {
 // ─── Popular Categories Component ───────────────────────────────────────────
 
 function PopularCategories() {
-  const { data } = useQuery({
-    queryKey: ['categories'],
-    queryFn: () => categoriesAPI.getAll(),
-  })
-  const serverCategories: Category[] = data?.data?.data || []
-
   return (
     <section className="py-16 bg-[#F8FAFC] border-y border-slate-200/70">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -753,7 +751,7 @@ function TopCompanies() {
                   <div>
                     <div className="flex items-start justify-between gap-3 mb-3">
                       {comp.logo ? (
-                        <img src={comp.logo} alt={comp.name} className="h-12 w-12 rounded-xl object-contain border border-slate-100 p-1" />
+                        <img src={comp.logo} alt={comp.name} loading="lazy" decoding="async" className="h-12 w-12 rounded-xl object-contain border border-slate-100 p-1" />
                       ) : (
                         <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white font-bold text-lg flex items-center justify-center shadow-xs">
                           {initial}

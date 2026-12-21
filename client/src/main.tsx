@@ -8,32 +8,14 @@ import { Toaster } from 'react-hot-toast'
 import App from './App'
 import './index.css'
 
-// Auto-cleanup any old Service Workers or Cache Storage to ensure preview is always 100% fresh
-if (typeof window !== 'undefined') {
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.getRegistrations().then((registrations) => {
-      for (const registration of registrations) {
-        registration.unregister()
-      }
-    })
-  }
-  if ('caches' in window) {
-    caches.keys().then((keys) => {
-      for (const key of keys) {
-        caches.delete(key)
-      }
-    })
-  }
-}
-
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 0, // Always consider data stale so pages always fetch the latest updates
-      gcTime: 1000 * 60 * 5,
+      staleTime: 1000 * 60,
+      gcTime: 1000 * 60 * 10,
       retry: 1,
-      refetchOnWindowFocus: true, // Auto-refresh when tab/window is focused
-      refetchOnMount: 'always', // Always fetch fresh data on page/component mount
+      refetchOnWindowFocus: false,
+      refetchOnMount: true,
       refetchOnReconnect: true,
     },
   },
@@ -64,7 +46,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             }}
           />
         </BrowserRouter>
-        <ReactQueryDevtools initialIsOpen={false} />
+        {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
       </QueryClientProvider>
     </HelmetProvider>
   </React.StrictMode>

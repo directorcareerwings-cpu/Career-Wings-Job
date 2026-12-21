@@ -17,7 +17,8 @@ import {
 import { createNotification } from '../services/notification.service';
 import { sendApplicationStatusEmail } from '../services/email.service';
 import { generateCandidatePDFBuffer } from '../lib/pdfGenerator';
-import { onJobPublished, onJobRemovedOrExpired } from '../services/seo.service';
+import { onJobPublished, onJobRemovedOrExpired, invalidatePublicJobCaches } from '../services/seo.service';
+import { invalidateCache } from '../lib/memoryCache';
 
 // ---- COMPANY PROFILE ----
 
@@ -72,6 +73,9 @@ export const updateCompany = async (req: AuthenticatedRequest, res: Response, ne
       await prisma.employer.update({ where: { userId: req.user!.id }, data: { companyId: company.id } });
     }
 
+    invalidateCache('public_companies');
+    invalidateCache('public_top_companies');
+    invalidateCache('seo_html:');
     sendSuccess(res, company, 'Company profile updated');
   } catch (error) { next(error); }
 };
@@ -113,6 +117,8 @@ export const uploadCompanyLogo = async (req: AuthenticatedRequest, res: Response
       });
     }
 
+    invalidateCache('public_companies');
+    invalidateCache('public_top_companies');
     sendSuccess(res, { logo: logoUrl }, 'Company logo uploaded successfully (Max 2 MB)');
   } catch (error) { next(error); }
 };
@@ -648,6 +654,7 @@ export const toggleJobFeatured = async (req: AuthenticatedRequest, res: Response
         await syncFeaturedJobSlot(req.user!.id, job.id, 'CONSUME').catch(console.error);
       }
 
+      invalidatePublicJobCaches();
       const updatedQuota = await getEmployerFeaturedJobQuota(req.user!.id, employer.id);
       sendSuccess(res, { job: updatedJob, quota: updatedQuota }, 'Job is now Featured on homepage and top of search!');
     } else {
@@ -663,6 +670,7 @@ export const toggleJobFeatured = async (req: AuthenticatedRequest, res: Response
         await syncFeaturedJobSlot(req.user!.id, job.id, 'RELEASE').catch(console.error);
       }
 
+      invalidatePublicJobCaches();
       const updatedQuota = await getEmployerFeaturedJobQuota(req.user!.id, employer.id);
       sendSuccess(res, { job: updatedJob, quota: updatedQuota }, 'Job unfeatured. 1 slot freed up in your package.');
     }

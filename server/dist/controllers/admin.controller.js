@@ -229,6 +229,8 @@ const verifyEmployer = async (req, res, next) => {
                 where: { id: employer.companyId },
                 data: { isVerified: true },
             }).catch(() => null);
+            (0, memoryCache_1.invalidateCache)('public_companies');
+            (0, memoryCache_1.invalidateCache)('public_top_companies');
         }
         // Send in-app notification to the employer user
         await prisma_1.prisma.notification.create({
@@ -471,6 +473,7 @@ const createPackage = async (req, res, next) => {
             },
         });
         (0, response_1.sendSuccess)(res, pkg, 'Package created successfully', 201);
+        (0, memoryCache_1.invalidateCache)('public_packages');
     }
     catch (error) {
         next(error);
@@ -525,6 +528,7 @@ const updatePackage = async (req, res, next) => {
             data: updateData,
         });
         (0, response_1.sendSuccess)(res, pkg, 'Package updated successfully');
+        (0, memoryCache_1.invalidateCache)('public_packages');
     }
     catch (error) {
         next(error);
@@ -584,6 +588,7 @@ const togglePackageActive = async (req, res, next) => {
             },
         });
         (0, response_1.sendSuccess)(res, { isActive: newIsActive, status: newStatus }, `Package ${newIsActive ? 'activated' : 'disabled'}`);
+        (0, memoryCache_1.invalidateCache)('public_packages');
     }
     catch (error) {
         next(error);
@@ -596,6 +601,7 @@ const deletePackage = async (req, res, next) => {
         if (count > 0)
             throw new errors_1.AppError(`Cannot delete: ${count} active subscription(s) use this package`, 400);
         await prisma_1.prisma.package.delete({ where: { id: req.params.id } });
+        (0, memoryCache_1.invalidateCache)('public_packages');
         (0, response_1.sendSuccess)(res, null, 'Package deleted successfully');
     }
     catch (error) {
@@ -1018,6 +1024,7 @@ const createCategory = async (req, res, next) => {
         const { name, icon, description, sortOrder } = req.body;
         const slug = (0, slugify_1.default)(name, { lower: true, strict: true });
         const cat = await prisma_1.prisma.category.create({ data: { name, slug, icon, description, sortOrder: sortOrder || 0 } });
+        (0, memoryCache_1.invalidateCache)('public_categories');
         (0, response_1.sendSuccess)(res, cat, 'Category created', 201);
     }
     catch (error) {
@@ -1028,6 +1035,7 @@ exports.createCategory = createCategory;
 const updateCategory = async (req, res, next) => {
     try {
         const cat = await prisma_1.prisma.category.update({ where: { id: req.params.id }, data: req.body });
+        (0, memoryCache_1.invalidateCache)('public_categories');
         (0, response_1.sendSuccess)(res, cat, 'Category updated');
     }
     catch (error) {
@@ -1038,6 +1046,7 @@ exports.updateCategory = updateCategory;
 const deleteCategory = async (req, res, next) => {
     try {
         await prisma_1.prisma.category.delete({ where: { id: req.params.id } });
+        (0, memoryCache_1.invalidateCache)('public_categories');
         (0, response_1.sendSuccess)(res, null, 'Category deleted');
     }
     catch (error) {
@@ -1060,6 +1069,7 @@ const createLocation = async (req, res, next) => {
         const { city, state, country, isPopular } = req.body;
         const slug = (0, slugify_1.default)(`${city}-${state}`, { lower: true, strict: true });
         const loc = await prisma_1.prisma.location.create({ data: { city, state, country: country || 'India', slug, isPopular: isPopular || false } });
+        (0, memoryCache_1.invalidateCache)('public_locations');
         (0, response_1.sendSuccess)(res, loc, 'Location created', 201);
     }
     catch (error) {
@@ -1070,6 +1080,7 @@ exports.createLocation = createLocation;
 const updateLocation = async (req, res, next) => {
     try {
         const loc = await prisma_1.prisma.location.update({ where: { id: req.params.id }, data: req.body });
+        (0, memoryCache_1.invalidateCache)('public_locations');
         (0, response_1.sendSuccess)(res, loc, 'Location updated');
     }
     catch (error) {
@@ -1080,6 +1091,7 @@ exports.updateLocation = updateLocation;
 const deleteLocation = async (req, res, next) => {
     try {
         await prisma_1.prisma.location.delete({ where: { id: req.params.id } });
+        (0, memoryCache_1.invalidateCache)('public_locations');
         (0, response_1.sendSuccess)(res, null, 'Location deleted');
     }
     catch (error) {
@@ -1710,6 +1722,7 @@ const addEducationLevel = async (req, res, next) => {
                 value: JSON.stringify(updated),
             },
         });
+        (0, memoryCache_1.invalidateCache)('public_education_master');
         (0, response_1.sendSuccess)(res, { educationLevels: updated }, 'Education level added successfully', 201);
     }
     catch (error) {
@@ -1738,6 +1751,7 @@ const deleteEducationLevel = async (req, res, next) => {
                 value: JSON.stringify(updated),
             },
         });
+        (0, memoryCache_1.invalidateCache)('public_education_master');
         (0, response_1.sendSuccess)(res, { educationLevels: updated }, 'Education level deleted successfully');
     }
     catch (error) {
@@ -1771,6 +1785,7 @@ const addHighestDegree = async (req, res, next) => {
                 value: JSON.stringify(updated),
             },
         });
+        (0, memoryCache_1.invalidateCache)('public_education_master');
         (0, response_1.sendSuccess)(res, { highestDegrees: updated }, 'Highest degree added successfully', 201);
     }
     catch (error) {
@@ -1799,6 +1814,7 @@ const deleteHighestDegree = async (req, res, next) => {
                 value: JSON.stringify(updated),
             },
         });
+        (0, memoryCache_1.invalidateCache)('public_education_master');
         (0, response_1.sendSuccess)(res, { highestDegrees: updated }, 'Highest degree deleted successfully');
     }
     catch (error) {

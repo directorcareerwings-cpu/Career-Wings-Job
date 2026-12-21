@@ -16,6 +16,7 @@ const notification_service_1 = require("../services/notification.service");
 const email_service_1 = require("../services/email.service");
 const pdfGenerator_1 = require("../lib/pdfGenerator");
 const seo_service_1 = require("../services/seo.service");
+const memoryCache_1 = require("../lib/memoryCache");
 // ---- COMPANY PROFILE ----
 const getCompanyProfile = async (req, res, next) => {
     try {
@@ -74,6 +75,9 @@ const updateCompany = async (req, res, next) => {
             });
             await prisma_1.prisma.employer.update({ where: { userId: req.user.id }, data: { companyId: company.id } });
         }
+        (0, memoryCache_1.invalidateCache)('public_companies');
+        (0, memoryCache_1.invalidateCache)('public_top_companies');
+        (0, memoryCache_1.invalidateCache)('seo_html:');
         (0, response_1.sendSuccess)(res, company, 'Company profile updated');
     }
     catch (error) {
@@ -116,6 +120,8 @@ const uploadCompanyLogo = async (req, res, next) => {
                 data: { logo: logoUrl },
             });
         }
+        (0, memoryCache_1.invalidateCache)('public_companies');
+        (0, memoryCache_1.invalidateCache)('public_top_companies');
         (0, response_1.sendSuccess)(res, { logo: logoUrl }, 'Company logo uploaded successfully (Max 2 MB)');
     }
     catch (error) {
@@ -608,6 +614,7 @@ const toggleJobFeatured = async (req, res, next) => {
             if (!job.isFeatured) {
                 await (0, subscription_service_1.syncFeaturedJobSlot)(req.user.id, job.id, 'CONSUME').catch(console.error);
             }
+            (0, seo_service_1.invalidatePublicJobCaches)();
             const updatedQuota = await (0, exports.getEmployerFeaturedJobQuota)(req.user.id, employer.id);
             (0, response_1.sendSuccess)(res, { job: updatedJob, quota: updatedQuota }, 'Job is now Featured on homepage and top of search!');
         }
@@ -622,6 +629,7 @@ const toggleJobFeatured = async (req, res, next) => {
             if (job.isFeatured) {
                 await (0, subscription_service_1.syncFeaturedJobSlot)(req.user.id, job.id, 'RELEASE').catch(console.error);
             }
+            (0, seo_service_1.invalidatePublicJobCaches)();
             const updatedQuota = await (0, exports.getEmployerFeaturedJobQuota)(req.user.id, employer.id);
             (0, response_1.sendSuccess)(res, { job: updatedJob, quota: updatedQuota }, 'Job unfeatured. 1 slot freed up in your package.');
         }

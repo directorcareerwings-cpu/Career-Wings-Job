@@ -2,12 +2,46 @@ import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../lib/prisma';
 import { sendSuccess, sendPaginated } from '../lib/response';
 import { AppError } from '../lib/errors';
-import { AuthenticatedRequest } from '../middleware/auth';
-import { optionalAuth } from '../middleware/auth';
+import { getCached, setCached } from '../lib/memoryCache';
+
+/** Lean projection for job cards in listing/featured endpoints (omits large HTML descriptions). */
+export const PUBLIC_JOB_CARD_SELECT = {
+  id: true,
+  slug: true,
+  title: true,
+  jobType: true,
+  workMode: true,
+  city: true,
+  state: true,
+  locationText: true,
+  salaryMin: true,
+  salaryMax: true,
+  salaryPeriod: true,
+  salaryCurrency: true,
+  showSalary: true,
+  experienceMin: true,
+  experienceMax: true,
+  isFeatured: true,
+  publishedAt: true,
+  createdAt: true,
+  status: true,
+  vacancies: true,
+  company: { select: { name: true, logo: true, slug: true, isVerified: true } },
+  location: { select: { city: true, state: true, slug: true } },
+  category: { select: { name: true, slug: true } },
+  jobSkills: { select: { skill: { select: { name: true } } }, take: 5 },
+} as const;
 
 // Public job search
 export const searchJobs = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
+    const cacheKey = `public_jobs:${req.originalUrl}`;
+    const cached = getCached<{ jobs: unknown[]; total: number; page: number; limit: number }>(cacheKey);
+    if (cached) {
+      sendPaginated(res, cached.jobs, cached.total, cached.page, cached.limit);
+      return;
+    }
+
     const page = parseInt(req.query.page as string || '1', 10);
     const limit = Math.min(parseInt(req.query.limit as string || '20', 10), 50); // Max 50 per page
     const skip = (page - 1) * limit;
@@ -72,12 +106,7 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
     const [jobs, total] = await Promise.all([
       prisma.job.findMany({
         where,
-        include: {
-          company: { select: { name: true, logo: true, slug: true } },
-          location: { select: { city: true, state: true, slug: true } },
-          category: { select: { name: true, slug: true } },
-          jobSkills: { include: { skill: { select: { name: true } } }, take: 5 },
-        },
+        select: PUBLIC_JOB_CARD_SELECT,
         orderBy,
         skip,
         take: limit,
@@ -85,6 +114,7 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
       prisma.job.count({ where }),
     ]);
 
+    setCached(cacheKey, { jobs, total, page, limit }, 30);
     sendPaginated(res, jobs, total, page, limit);
   } catch (error) { next(error); }
 };
@@ -119,7 +149,17 @@ export const getJobDetail = async (req: Request, res: Response, next: NextFuncti
 // Similar jobs
 export const getSimilarJobs = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const job = await prisma.job.findUnique({ where: { slug: req.params.slug } });
+    const cacheKey = `public_similar_jobs:${req.params.slug}`;
+    const cached = getCached<unknown[]>(cacheKey);
+    if (cached) {
+      sendSuccess(res, cached);
+      return;
+    }
+
+    const job = await prisma.job.findUnique({
+      where: { slug: req.params.slug },
+      select: { id: true, categoryId: true, locationId: true, jobType: true },
+    });
     if (!job) throw new AppError('Job not found', 404);
 
     const similar = await prisma.job.findMany({
@@ -133,14 +173,32 @@ export const getSimilarJobs = async (req: Request, res: Response, next: NextFunc
           { jobType: job.jobType },
         ],
       },
-      include: {
-        company: { select: { name: true, logo: true } },
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        jobType: true,
+        workMode: true,
+        city: true,
+        state: true,
+        locationText: true,
+        salaryMin: true,
+        salaryMax: true,
+        salaryPeriod: true,
+        showSalary: true,
+        experienceMin: true,
+        experienceMax: true,
+        isFeatured: true,
+        createdAt: true,
+        company: { select: { name: true, logo: true, isVerified: true } },
         location: { select: { city: true, state: true } },
+        category: { select: { name: true } },
       },
       take: 5,
       orderBy: { publishedAt: 'desc' },
     });
 
+    setCached(cacheKey, similar, 60);
     sendSuccess(res, similar);
   } catch (error) { next(error); }
 };
@@ -148,21 +206,23 @@ export const getSimilarJobs = async (req: Request, res: Response, next: NextFunc
 // Featured jobs
 export const getFeaturedJobs = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
+    const cached = getCached<unknown[]>('public_featured_jobs');
+    if (cached) {
+      sendSuccess(res, cached);
+      return;
+    }
+
     const jobs = await prisma.job.findMany({
       where: {
         status: { in: ['PUBLISHED', 'FEATURED'] },
         deletedAt: null,
       },
-      include: {
-        company: { select: { name: true, logo: true, slug: true } },
-        location: { select: { city: true, state: true, slug: true } },
-        category: { select: { name: true, slug: true } },
-        jobSkills: { include: { skill: { select: { name: true } } }, take: 5 },
-      },
+      select: PUBLIC_JOB_CARD_SELECT,
       orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
       take: 12,
     });
 
+    setCached('public_featured_jobs', jobs, 45);
     sendSuccess(res, jobs);
   } catch (error) { next(error); }
 };

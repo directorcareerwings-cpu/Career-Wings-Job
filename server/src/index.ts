@@ -17,7 +17,7 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 import { errorHandler, notFoundHandler } from './lib/errors';
 import { prisma, getPersistentStoragePaths, getPersistentUploadsDir, findProjectRoot, isMysqlConfigured, doesUploadedAssetExist } from './lib/prisma';
-import { invalidateCache } from './lib/memoryCache';
+import { getCached, setCached, invalidateCache } from './lib/memoryCache';
 import { startCronJobs } from './crons';
 
 // Routers
@@ -157,15 +157,26 @@ app.use('/api', (req, res, next) => {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   }
 
-  const isPublicCatalog = req.method === 'GET' && (
+  const isPublicGet = req.method === 'GET' && !req.headers.authorization;
+  const isSlowCatalog = isPublicGet && (
     req.path.startsWith('/categories') ||
     req.path.startsWith('/locations') ||
     req.path.startsWith('/cool-places') ||
-    req.path.startsWith('/settings')
+    req.path.startsWith('/settings') ||
+    req.path.startsWith('/packages') ||
+    req.path.startsWith('/education-master')
+  );
+  const isPublicFeed = isPublicGet && (
+    req.path.startsWith('/jobs') ||
+    req.path.startsWith('/companies') ||
+    req.path.startsWith('/stats') ||
+    req.path.startsWith('/blog')
   );
 
-  if (isPublicCatalog) {
-    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+  if (isSlowCatalog) {
+    res.setHeader('Cache-Control', 'public, max-age=120, stale-while-revalidate=300');
+  } else if (isPublicFeed) {
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
   } else {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
@@ -349,10 +360,10 @@ if (clientDistDir) {
       maxAge: '1d',
       etag: true,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.html')) {
-          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-          res.setHeader('Pragma', 'no-cache');
-          res.setHeader('Expires', '0');
+        if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`) || filePath.includes('/assets/')) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         }
       },
     })
@@ -369,15 +380,21 @@ if (clientDistDir) {
     ) {
       return next();
     }
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    const htmlCacheKey = `seo_html:${req.originalUrl || req.path}`;
+    const cachedHtml = getCached<{ statusCode: number; html: string }>(htmlCacheKey);
+    if (cachedHtml) {
+      return res.status(cachedHtml.statusCode).type('text/html; charset=utf-8').send(cachedHtml.html);
+    }
     try {
-      const { statusCode, html } = await renderSeoHtmlForPath(
+      const rendered = await renderSeoHtmlForPath(
         req.originalUrl || req.path,
         getClientIndexHtmlTemplate()
       );
-      return res.status(statusCode).type('text/html; charset=utf-8').send(html);
+      if (rendered.statusCode === 200) {
+        setCached(htmlCacheKey, rendered, 45);
+      }
+      return res.status(rendered.statusCode).type('text/html; charset=utf-8').send(rendered.html);
     } catch {
       return res.sendFile(path.join(clientDistDir, 'index.html'));
     }

@@ -1,12 +1,46 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getFeaturedJobs = exports.getSimilarJobs = exports.getJobDetail = exports.searchJobs = void 0;
+exports.getFeaturedJobs = exports.getSimilarJobs = exports.getJobDetail = exports.searchJobs = exports.PUBLIC_JOB_CARD_SELECT = void 0;
 const prisma_1 = require("../lib/prisma");
 const response_1 = require("../lib/response");
 const errors_1 = require("../lib/errors");
+const memoryCache_1 = require("../lib/memoryCache");
+/** Lean projection for job cards in listing/featured endpoints (omits large HTML descriptions). */
+exports.PUBLIC_JOB_CARD_SELECT = {
+    id: true,
+    slug: true,
+    title: true,
+    jobType: true,
+    workMode: true,
+    city: true,
+    state: true,
+    locationText: true,
+    salaryMin: true,
+    salaryMax: true,
+    salaryPeriod: true,
+    salaryCurrency: true,
+    showSalary: true,
+    experienceMin: true,
+    experienceMax: true,
+    isFeatured: true,
+    publishedAt: true,
+    createdAt: true,
+    status: true,
+    vacancies: true,
+    company: { select: { name: true, logo: true, slug: true, isVerified: true } },
+    location: { select: { city: true, state: true, slug: true } },
+    category: { select: { name: true, slug: true } },
+    jobSkills: { select: { skill: { select: { name: true } } }, take: 5 },
+};
 // Public job search
 const searchJobs = async (req, res, next) => {
     try {
+        const cacheKey = `public_jobs:${req.originalUrl}`;
+        const cached = (0, memoryCache_1.getCached)(cacheKey);
+        if (cached) {
+            (0, response_1.sendPaginated)(res, cached.jobs, cached.total, cached.page, cached.limit);
+            return;
+        }
         const page = parseInt(req.query.page || '1', 10);
         const limit = Math.min(parseInt(req.query.limit || '20', 10), 50); // Max 50 per page
         const skip = (page - 1) * limit;
@@ -70,18 +104,14 @@ const searchJobs = async (req, res, next) => {
         const [jobs, total] = await Promise.all([
             prisma_1.prisma.job.findMany({
                 where,
-                include: {
-                    company: { select: { name: true, logo: true, slug: true } },
-                    location: { select: { city: true, state: true, slug: true } },
-                    category: { select: { name: true, slug: true } },
-                    jobSkills: { include: { skill: { select: { name: true } } }, take: 5 },
-                },
+                select: exports.PUBLIC_JOB_CARD_SELECT,
                 orderBy,
                 skip,
                 take: limit,
             }),
             prisma_1.prisma.job.count({ where }),
         ]);
+        (0, memoryCache_1.setCached)(cacheKey, { jobs, total, page, limit }, 30);
         (0, response_1.sendPaginated)(res, jobs, total, page, limit);
     }
     catch (error) {
@@ -119,7 +149,16 @@ exports.getJobDetail = getJobDetail;
 // Similar jobs
 const getSimilarJobs = async (req, res, next) => {
     try {
-        const job = await prisma_1.prisma.job.findUnique({ where: { slug: req.params.slug } });
+        const cacheKey = `public_similar_jobs:${req.params.slug}`;
+        const cached = (0, memoryCache_1.getCached)(cacheKey);
+        if (cached) {
+            (0, response_1.sendSuccess)(res, cached);
+            return;
+        }
+        const job = await prisma_1.prisma.job.findUnique({
+            where: { slug: req.params.slug },
+            select: { id: true, categoryId: true, locationId: true, jobType: true },
+        });
         if (!job)
             throw new errors_1.AppError('Job not found', 404);
         const similar = await prisma_1.prisma.job.findMany({
@@ -133,13 +172,31 @@ const getSimilarJobs = async (req, res, next) => {
                     { jobType: job.jobType },
                 ],
             },
-            include: {
-                company: { select: { name: true, logo: true } },
+            select: {
+                id: true,
+                slug: true,
+                title: true,
+                jobType: true,
+                workMode: true,
+                city: true,
+                state: true,
+                locationText: true,
+                salaryMin: true,
+                salaryMax: true,
+                salaryPeriod: true,
+                showSalary: true,
+                experienceMin: true,
+                experienceMax: true,
+                isFeatured: true,
+                createdAt: true,
+                company: { select: { name: true, logo: true, isVerified: true } },
                 location: { select: { city: true, state: true } },
+                category: { select: { name: true } },
             },
             take: 5,
             orderBy: { publishedAt: 'desc' },
         });
+        (0, memoryCache_1.setCached)(cacheKey, similar, 60);
         (0, response_1.sendSuccess)(res, similar);
     }
     catch (error) {
@@ -150,20 +207,21 @@ exports.getSimilarJobs = getSimilarJobs;
 // Featured jobs
 const getFeaturedJobs = async (req, res, next) => {
     try {
+        const cached = (0, memoryCache_1.getCached)('public_featured_jobs');
+        if (cached) {
+            (0, response_1.sendSuccess)(res, cached);
+            return;
+        }
         const jobs = await prisma_1.prisma.job.findMany({
             where: {
                 status: { in: ['PUBLISHED', 'FEATURED'] },
                 deletedAt: null,
             },
-            include: {
-                company: { select: { name: true, logo: true, slug: true } },
-                location: { select: { city: true, state: true, slug: true } },
-                category: { select: { name: true, slug: true } },
-                jobSkills: { include: { skill: { select: { name: true } } }, take: 5 },
-            },
+            select: exports.PUBLIC_JOB_CARD_SELECT,
             orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
             take: 12,
         });
+        (0, memoryCache_1.setCached)('public_featured_jobs', jobs, 45);
         (0, response_1.sendSuccess)(res, jobs);
     }
     catch (error) {

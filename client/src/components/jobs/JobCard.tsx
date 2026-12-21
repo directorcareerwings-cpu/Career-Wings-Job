@@ -152,7 +152,7 @@ export default function JobCard({
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl border border-slate-200 bg-white p-1 flex items-center justify-center shrink-0">
             {company?.logo ? (
-              <img src={company.logo} alt={companyName} className="w-full h-full object-contain" />
+              <img src={company.logo} alt={companyName} loading="lazy" decoding="async" className="w-full h-full object-contain" />
             ) : (
               <div className="w-full h-full bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center rounded-lg">
                 CW
@@ -228,7 +228,7 @@ export default function JobCard({
           <div className="flex items-start justify-between mb-4">
             <div className="w-12 h-12 rounded-xl border border-gray-100 bg-gray-50 flex items-center justify-center shrink-0 overflow-hidden">
               {company?.logo ? (
-                <img src={company.logo} alt={companyName} className="w-full h-full object-contain" />
+                <img src={company.logo} alt={companyName} loading="lazy" decoding="async" className="w-full h-full object-contain" />
               ) : (
                 <div className="w-full h-full bg-blue-600 text-white font-bold text-base flex items-center justify-center rounded-xl">
                   {companyName.charAt(0)}
@@ -351,6 +351,8 @@ export default function JobCard({
               <img
                 src={company.logo}
                 alt={companyName}
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-contain"
               />
             ) : (

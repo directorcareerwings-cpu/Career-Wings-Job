@@ -12,6 +12,9 @@ export default defineConfig({
         enabled: false,
       },
       workbox: {
+        cleanupOutdatedCaches: true,
+        skipWaiting: true,
+        clientsClaim: true,
         navigateFallbackDenylist: [/^\/api/, /^\/uploads/, /\/google[a-zA-Z0-9]+\.html$/, /^\/sitemap/, /^\/robots\.txt/],
       },
       manifest: {

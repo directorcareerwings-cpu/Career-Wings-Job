@@ -8,19 +8,43 @@ const memoryCache_1 = require("../lib/memoryCache");
 const mysql_auto_init_1 = require("../lib/mysql-auto-init");
 const admin_controller_1 = require("./admin.controller");
 const seo_service_1 = require("../services/seo.service");
+const jobs_controller_1 = require("./jobs.controller");
+const PUBLIC_COMPANY_CARD_SELECT = {
+    id: true,
+    name: true,
+    slug: true,
+    logo: true,
+    industry: true,
+    headquarters: true,
+    isVerified: true,
+    isFeatured: true,
+    companySize: true,
+    _count: {
+        select: {
+            jobs: { where: { status: { in: ['PUBLISHED', 'FEATURED'] }, deletedAt: null } },
+        },
+    },
+};
 const getStats = async (req, res, next) => {
     try {
+        const cached = (0, memoryCache_1.getCached)('public_stats');
+        if (cached) {
+            (0, response_1.sendSuccess)(res, cached);
+            return;
+        }
         const [totalJobs, totalCompanies, totalCandidates] = await Promise.all([
             prisma_1.prisma.job.count({ where: { status: { in: ['PUBLISHED', 'FEATURED'] }, deletedAt: null } }),
             prisma_1.prisma.company.count({ where: { deletedAt: null } }),
             prisma_1.prisma.candidate.count({ where: { deletedAt: null } }),
         ]);
-        (0, response_1.sendSuccess)(res, {
+        const payload = {
             jobs: totalJobs || 1250,
             companies: totalCompanies || 450,
             candidates: totalCandidates || 15000,
             placed: 3800,
-        });
+        };
+        (0, memoryCache_1.setCached)('public_stats', payload, 60);
+        (0, response_1.sendSuccess)(res, payload);
     }
     catch (error) {
         next(error);
@@ -30,9 +54,16 @@ exports.getStats = getStats;
 const getPublicPackages = async (req, res, next) => {
     try {
         const { type } = req.query;
+        const normalizedType = type ? String(type).toUpperCase() : 'ALL';
+        const cacheKey = `public_packages:${normalizedType}`;
+        const cached = (0, memoryCache_1.getCached)(cacheKey);
+        if (cached) {
+            (0, response_1.sendSuccess)(res, cached);
+            return;
+        }
         const where = { isActive: true };
         if (type)
-            where.type = String(type).toUpperCase();
+            where.type = normalizedType;
         let packages;
         try {
             packages = await prisma_1.prisma.package.findMany({
@@ -52,6 +83,7 @@ const getPublicPackages = async (req, res, next) => {
                 throw dbErr;
             }
         }
+        (0, memoryCache_1.setCached)(cacheKey, packages, 120);
         (0, response_1.sendSuccess)(res, packages);
     }
     catch (error) {
@@ -61,19 +93,21 @@ const getPublicPackages = async (req, res, next) => {
 exports.getPublicPackages = getPublicPackages;
 const getFeaturedJobs = async (req, res, next) => {
     try {
+        const cached = (0, memoryCache_1.getCached)('public_featured_jobs_short');
+        if (cached) {
+            (0, response_1.sendSuccess)(res, cached);
+            return;
+        }
         const jobs = await prisma_1.prisma.job.findMany({
             where: {
                 status: { in: ['PUBLISHED', 'FEATURED'] },
                 deletedAt: null,
             },
-            include: {
-                company: { select: { name: true, logo: true, slug: true } },
-                location: { select: { city: true, state: true } },
-                category: { select: { name: true, slug: true } },
-            },
+            select: jobs_controller_1.PUBLIC_JOB_CARD_SELECT,
             orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
             take: 8,
         });
+        (0, memoryCache_1.setCached)('public_featured_jobs_short', jobs, 45);
         (0, response_1.sendSuccess)(res, jobs);
     }
     catch (error) {
@@ -129,10 +163,16 @@ const attachCompanyJobCounts = async (companies) => {
 };
 const getCompanies = async (req, res, next) => {
     try {
+        const cacheKey = `public_companies:${req.originalUrl}`;
+        const cached = (0, memoryCache_1.getCached)(cacheKey);
+        if (cached) {
+            (0, response_1.sendPaginated)(res, cached.companies, cached.total, cached.page, cached.limit);
+            return;
+        }
         const page = parseInt(req.query.page || '1', 10);
         const limit = parseInt(req.query.limit || '12', 10);
         const skip = (page - 1) * limit;
-        const { q, industry } = req.query;
+        const { q, industry, sort } = req.query;
         const where = { deletedAt: null };
         if (q)
             where.name = { contains: String(q) };
@@ -141,20 +181,17 @@ const getCompanies = async (req, res, next) => {
         const [companies, total] = await Promise.all([
             prisma_1.prisma.company.findMany({
                 where,
-                include: {
-                    _count: {
-                        select: {
-                            jobs: { where: { status: { in: ['PUBLISHED', 'FEATURED'] }, deletedAt: null } },
-                        },
-                    },
-                },
-                orderBy: [{ isFeatured: 'desc' }, { name: 'asc' }],
+                select: PUBLIC_COMPANY_CARD_SELECT,
+                orderBy: sort === 'jobs'
+                    ? [{ isFeatured: 'desc' }, { jobs: { _count: 'desc' } }, { name: 'asc' }]
+                    : [{ isFeatured: 'desc' }, { name: 'asc' }],
                 skip,
                 take: limit,
             }),
             prisma_1.prisma.company.count({ where }),
         ]);
         const enrichedCompanies = await attachCompanyJobCounts(companies);
+        (0, memoryCache_1.setCached)(cacheKey, { companies: enrichedCompanies, total, page, limit }, 45);
         (0, response_1.sendPaginated)(res, enrichedCompanies, total, page, limit);
     }
     catch (error) {
@@ -164,19 +201,19 @@ const getCompanies = async (req, res, next) => {
 exports.getCompanies = getCompanies;
 const getTopCompanies = async (req, res, next) => {
     try {
+        const cached = (0, memoryCache_1.getCached)('public_top_companies');
+        if (cached) {
+            (0, response_1.sendSuccess)(res, cached);
+            return;
+        }
         const companies = await prisma_1.prisma.company.findMany({
             where: { deletedAt: null },
-            include: {
-                _count: {
-                    select: {
-                        jobs: { where: { status: { in: ['PUBLISHED', 'FEATURED'] }, deletedAt: null } },
-                    },
-                },
-            },
+            select: PUBLIC_COMPANY_CARD_SELECT,
             orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
             take: 8,
         });
         const enrichedCompanies = await attachCompanyJobCounts(companies);
+        (0, memoryCache_1.setCached)('public_top_companies', enrichedCompanies, 60);
         (0, response_1.sendSuccess)(res, enrichedCompanies);
     }
     catch (error) {
@@ -507,7 +544,13 @@ const getPublicSettings = async (req, res, next) => {
 exports.getPublicSettings = getPublicSettings;
 const getPublicEducationMaster = async (req, res, next) => {
     try {
+        const cached = (0, memoryCache_1.getCached)('public_education_master');
+        if (cached) {
+            (0, response_1.sendSuccess)(res, cached, 'Education and degree master list');
+            return;
+        }
         const data = await (0, admin_controller_1.getEducationMasterData)();
+        (0, memoryCache_1.setCached)('public_education_master', data, 300);
         (0, response_1.sendSuccess)(res, data, 'Education and degree master list');
     }
     catch (error) {

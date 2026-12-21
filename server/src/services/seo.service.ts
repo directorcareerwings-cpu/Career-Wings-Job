@@ -1,5 +1,21 @@
 import { prisma } from '../lib/prisma';
 import crypto from 'crypto';
+import { getCached, setCached, invalidateCache } from '../lib/memoryCache';
+
+export const invalidatePublicJobCaches = () => {
+  invalidateCache('public_jobs');
+  invalidateCache('public_featured_jobs');
+  invalidateCache('public_similar_jobs');
+  invalidateCache('public_stats');
+  invalidateCache('public_top_companies');
+  invalidateCache('public_companies');
+  invalidateCache('seo_html:');
+};
+
+export const invalidatePublicBlogCaches = () => {
+  invalidateCache('public_blog_list');
+  invalidateCache('seo_html:');
+};
 
 export interface SeoAuditCheckResult {
   score: number;
@@ -72,6 +88,9 @@ const escapeXml = (str: string): string =>
 let activeSeoSyncPromise: Promise<any> | null = null;
 
 export const getOrCreateSeoGlobalSettings = async () => {
+  const cached = getCached<any>('seo_global_settings');
+  if (cached) return cached;
+
   let settings = await prisma.seoGlobalSetting.findUnique({
     where: { key: 'GLOBAL' },
   });
@@ -145,6 +164,7 @@ export const getOrCreateSeoGlobalSettings = async () => {
     }
   }
 
+  setCached('seo_global_settings', settings, 60);
   return settings;
 };
 
@@ -1254,6 +1274,7 @@ export const onJobPublished = async (jobId: string) => {
         );
       }
     }
+    invalidatePublicJobCaches();
   } catch (err) {
     console.error('Error in onJobPublished SEO hook:', err);
   }
@@ -1284,6 +1305,7 @@ export const onJobRemovedOrExpired = async (jobId: string) => {
         console.warn('Immediate removal indexing batch notice:', err?.message || err)
       );
     }
+    invalidatePublicJobCaches();
   } catch (err) {
     console.error('Error in onJobRemovedOrExpired SEO hook:', err);
   }
@@ -1374,6 +1396,7 @@ export const onBlogPublished = async (postId: string) => {
     } else if (!isAvailable && settings.autoSubmitPublishedJobs && settings.gscConnected) {
       await enqueueUrlsForIndexing([postUrl], 'SYSTEM_AUTO_REMOVE', 'REMOVE');
     }
+    invalidatePublicBlogCaches();
   } catch (err) {
     console.error('Error in onBlogPublished SEO hook:', err);
   }
@@ -1390,6 +1413,7 @@ export const onBlogDeleted = async (slug: string) => {
     if (settings.autoSubmitPublishedJobs && settings.gscConnected) {
       await enqueueUrlsForIndexing([postUrl], 'SYSTEM_AUTO_REMOVE', 'REMOVE');
     }
+    invalidatePublicBlogCaches();
   } catch (err) {
     console.error('Error in onBlogDeleted SEO hook:', err);
   }

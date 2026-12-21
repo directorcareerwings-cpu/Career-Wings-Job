@@ -240,6 +240,8 @@ export const verifyEmployer = async (req: AuthenticatedRequest, res: Response, n
         where: { id: employer.companyId },
         data: { isVerified: true },
       }).catch(() => null);
+      invalidateCache('public_companies');
+      invalidateCache('public_top_companies');
     }
 
     // Send in-app notification to the employer user
@@ -509,6 +511,7 @@ export const createPackage = async (req: Request, res: Response, next: NextFunct
     });
 
     sendSuccess(res, pkg, 'Package created successfully', 201);
+    invalidateCache('public_packages');
   } catch (error) { next(error); }
 };
 
@@ -568,6 +571,7 @@ export const updatePackage = async (req: Request, res: Response, next: NextFunct
     });
 
     sendSuccess(res, pkg, 'Package updated successfully');
+    invalidateCache('public_packages');
   } catch (error) { next(error); }
 };
 
@@ -625,6 +629,7 @@ export const togglePackageActive = async (req: Request, res: Response, next: Nex
     });
 
     sendSuccess(res, { isActive: newIsActive, status: newStatus }, `Package ${newIsActive ? 'activated' : 'disabled'}`);
+    invalidateCache('public_packages');
   } catch (error) { next(error); }
 };
 
@@ -633,6 +638,7 @@ export const deletePackage = async (req: Request, res: Response, next: NextFunct
     const count = await prisma.subscription.count({ where: { packageId: req.params.id, status: 'ACTIVE' } });
     if (count > 0) throw new AppError(`Cannot delete: ${count} active subscription(s) use this package`, 400);
     await prisma.package.delete({ where: { id: req.params.id } });
+    invalidateCache('public_packages');
     sendSuccess(res, null, 'Package deleted successfully');
   } catch (error) { next(error); }
 };
@@ -1037,6 +1043,7 @@ export const createCategory = async (req: Request, res: Response, next: NextFunc
     const { name, icon, description, sortOrder } = req.body;
     const slug = slugify(name, { lower: true, strict: true });
     const cat = await prisma.category.create({ data: { name, slug, icon, description, sortOrder: sortOrder || 0 } });
+    invalidateCache('public_categories');
     sendSuccess(res, cat, 'Category created', 201);
   } catch (error) { next(error); }
 };
@@ -1044,6 +1051,7 @@ export const createCategory = async (req: Request, res: Response, next: NextFunc
 export const updateCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const cat = await prisma.category.update({ where: { id: req.params.id }, data: req.body });
+    invalidateCache('public_categories');
     sendSuccess(res, cat, 'Category updated');
   } catch (error) { next(error); }
 };
@@ -1051,6 +1059,7 @@ export const updateCategory = async (req: Request, res: Response, next: NextFunc
 export const deleteCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     await prisma.category.delete({ where: { id: req.params.id } });
+    invalidateCache('public_categories');
     sendSuccess(res, null, 'Category deleted');
   } catch (error) { next(error); }
 };
@@ -1067,6 +1076,7 @@ export const createLocation = async (req: Request, res: Response, next: NextFunc
     const { city, state, country, isPopular } = req.body;
     const slug = slugify(`${city}-${state}`, { lower: true, strict: true });
     const loc = await prisma.location.create({ data: { city, state, country: country || 'India', slug, isPopular: isPopular || false } });
+    invalidateCache('public_locations');
     sendSuccess(res, loc, 'Location created', 201);
   } catch (error) { next(error); }
 };
@@ -1074,6 +1084,7 @@ export const createLocation = async (req: Request, res: Response, next: NextFunc
 export const updateLocation = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const loc = await prisma.location.update({ where: { id: req.params.id }, data: req.body });
+    invalidateCache('public_locations');
     sendSuccess(res, loc, 'Location updated');
   } catch (error) { next(error); }
 };
@@ -1081,6 +1092,7 @@ export const updateLocation = async (req: Request, res: Response, next: NextFunc
 export const deleteLocation = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     await prisma.location.delete({ where: { id: req.params.id } });
+    invalidateCache('public_locations');
     sendSuccess(res, null, 'Location deleted');
   } catch (error) { next(error); }
 };
@@ -1665,6 +1677,7 @@ export const addEducationLevel = async (req: Request, res: Response, next: NextF
         value: JSON.stringify(updated),
       },
     });
+    invalidateCache('public_education_master');
     sendSuccess(res, { educationLevels: updated }, 'Education level added successfully', 201);
   } catch (error) { next(error); }
 };
@@ -1690,6 +1703,7 @@ export const deleteEducationLevel = async (req: Request, res: Response, next: Ne
         value: JSON.stringify(updated),
       },
     });
+    invalidateCache('public_education_master');
     sendSuccess(res, { educationLevels: updated }, 'Education level deleted successfully');
   } catch (error) { next(error); }
 };
@@ -1720,6 +1734,7 @@ export const addHighestDegree = async (req: Request, res: Response, next: NextFu
         value: JSON.stringify(updated),
       },
     });
+    invalidateCache('public_education_master');
     sendSuccess(res, { highestDegrees: updated }, 'Highest degree added successfully', 201);
   } catch (error) { next(error); }
 };
@@ -1745,6 +1760,7 @@ export const deleteHighestDegree = async (req: Request, res: Response, next: Nex
         value: JSON.stringify(updated),
       },
     });
+    invalidateCache('public_education_master');
     sendSuccess(res, { highestDegrees: updated }, 'Highest degree deleted successfully');
   } catch (error) { next(error); }
 };

@@ -3,9 +3,25 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.inspectUrlWithGoogleSearchConsole = exports.submitUrlToGoogleIndexingApi = exports.processIndexingQueueBatch = exports.submitUrlsToIndexNow = exports.enqueueAllActiveJobsForIndexing = exports.enqueueUrlsForIndexing = exports.validateRobotsTxtContent = exports.generateMasterSitemapXml = exports.generateSectionSitemapXml = exports.generateSitemapIndexXml = exports.getAllJobSchemasValidation = exports.regenerateJobSchemaAndAudit = exports.onBlogDeleted = exports.onBlogPublished = exports.onJobRemovedOrExpired = exports.onJobPublished = exports.validateJobPostingSchema = exports.buildJobBreadcrumbsSchema = exports.buildJobPostingSchema = exports.normalizeJobTitleForSeo = exports.cleanJobDescriptionForSchema = exports.mapEmploymentTypeToSchema = exports.ensureSeoCatalogInitialized = exports.syncAllPublicPagesToCatalog = exports.calculatePageSeoAudit = exports.getOrCreateSeoGlobalSettings = exports.buildDefaultRobotsTxt = exports.resolveProductionSiteUrl = void 0;
+exports.inspectUrlWithGoogleSearchConsole = exports.submitUrlToGoogleIndexingApi = exports.processIndexingQueueBatch = exports.submitUrlsToIndexNow = exports.enqueueAllActiveJobsForIndexing = exports.enqueueUrlsForIndexing = exports.validateRobotsTxtContent = exports.generateMasterSitemapXml = exports.generateSectionSitemapXml = exports.generateSitemapIndexXml = exports.getAllJobSchemasValidation = exports.regenerateJobSchemaAndAudit = exports.onBlogDeleted = exports.onBlogPublished = exports.onJobRemovedOrExpired = exports.onJobPublished = exports.validateJobPostingSchema = exports.buildJobBreadcrumbsSchema = exports.buildJobPostingSchema = exports.normalizeJobTitleForSeo = exports.cleanJobDescriptionForSchema = exports.mapEmploymentTypeToSchema = exports.ensureSeoCatalogInitialized = exports.syncAllPublicPagesToCatalog = exports.calculatePageSeoAudit = exports.getOrCreateSeoGlobalSettings = exports.buildDefaultRobotsTxt = exports.resolveProductionSiteUrl = exports.invalidatePublicBlogCaches = exports.invalidatePublicJobCaches = void 0;
 const prisma_1 = require("../lib/prisma");
 const crypto_1 = __importDefault(require("crypto"));
+const memoryCache_1 = require("../lib/memoryCache");
+const invalidatePublicJobCaches = () => {
+    (0, memoryCache_1.invalidateCache)('public_jobs');
+    (0, memoryCache_1.invalidateCache)('public_featured_jobs');
+    (0, memoryCache_1.invalidateCache)('public_similar_jobs');
+    (0, memoryCache_1.invalidateCache)('public_stats');
+    (0, memoryCache_1.invalidateCache)('public_top_companies');
+    (0, memoryCache_1.invalidateCache)('public_companies');
+    (0, memoryCache_1.invalidateCache)('seo_html:');
+};
+exports.invalidatePublicJobCaches = invalidatePublicJobCaches;
+const invalidatePublicBlogCaches = () => {
+    (0, memoryCache_1.invalidateCache)('public_blog_list');
+    (0, memoryCache_1.invalidateCache)('seo_html:');
+};
+exports.invalidatePublicBlogCaches = invalidatePublicBlogCaches;
 // ─── 1. GLOBAL SETTINGS ───────────────────────────────────────────────────────
 const DEFAULT_SITE_URL = 'https://careerwings.in';
 const isLocalHostUrl = (url) => Boolean(url && /(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.|10\.)/i.test(url));
@@ -49,6 +65,9 @@ const escapeXml = (str) => String(str)
     .replace(/'/g, '&apos;');
 let activeSeoSyncPromise = null;
 const getOrCreateSeoGlobalSettings = async () => {
+    const cached = (0, memoryCache_1.getCached)('seo_global_settings');
+    if (cached)
+        return cached;
     let settings = await prisma_1.prisma.seoGlobalSetting.findUnique({
         where: { key: 'GLOBAL' },
     });
@@ -105,6 +124,7 @@ const getOrCreateSeoGlobalSettings = async () => {
             });
         }
     }
+    (0, memoryCache_1.setCached)('seo_global_settings', settings, 60);
     return settings;
 };
 exports.getOrCreateSeoGlobalSettings = getOrCreateSeoGlobalSettings;
@@ -1162,6 +1182,7 @@ const onJobPublished = async (jobId) => {
                 (0, exports.processIndexingQueueBatch)(5).catch((err) => console.warn('Immediate indexing batch notice:', err?.message || err));
             }
         }
+        (0, exports.invalidatePublicJobCaches)();
     }
     catch (err) {
         console.error('Error in onJobPublished SEO hook:', err);
@@ -1190,6 +1211,7 @@ const onJobRemovedOrExpired = async (jobId) => {
             await (0, exports.enqueueUrlsForIndexing)([jobUrl], 'SYSTEM_AUTO_REMOVE', 'REMOVE');
             (0, exports.processIndexingQueueBatch)(5).catch((err) => console.warn('Immediate removal indexing batch notice:', err?.message || err));
         }
+        (0, exports.invalidatePublicJobCaches)();
     }
     catch (err) {
         console.error('Error in onJobRemovedOrExpired SEO hook:', err);
@@ -1278,6 +1300,7 @@ const onBlogPublished = async (postId) => {
         else if (!isAvailable && settings.autoSubmitPublishedJobs && settings.gscConnected) {
             await (0, exports.enqueueUrlsForIndexing)([postUrl], 'SYSTEM_AUTO_REMOVE', 'REMOVE');
         }
+        (0, exports.invalidatePublicBlogCaches)();
     }
     catch (err) {
         console.error('Error in onBlogPublished SEO hook:', err);
@@ -1295,6 +1318,7 @@ const onBlogDeleted = async (slug) => {
         if (settings.autoSubmitPublishedJobs && settings.gscConnected) {
             await (0, exports.enqueueUrlsForIndexing)([postUrl], 'SYSTEM_AUTO_REMOVE', 'REMOVE');
         }
+        (0, exports.invalidatePublicBlogCaches)();
     }
     catch (err) {
         console.error('Error in onBlogDeleted SEO hook:', err);

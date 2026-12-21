@@ -229,6 +229,7 @@ const updateSeoPage = async (req, res, next) => {
             },
         });
         (0, response_1.sendSuccess)(res, updated, 'Page SEO metadata updated successfully');
+        (0, memoryCache_1.invalidateCache)('seo_html:');
     }
     catch (error) {
         next(error);
@@ -292,6 +293,7 @@ const bulkUpdateSeoPages = async (req, res, next) => {
             },
         });
         (0, response_1.sendSuccess)(res, { affectedCount }, `Bulk action "${action}" completed for ${affectedCount} pages.`);
+        (0, memoryCache_1.invalidateCache)('seo_html:');
     }
     catch (error) {
         next(error);
@@ -301,6 +303,7 @@ exports.bulkUpdateSeoPages = bulkUpdateSeoPages;
 const syncAllPages = async (req, res, next) => {
     try {
         const result = await (0, seo_service_1.syncAllPublicPagesToCatalog)();
+        (0, memoryCache_1.invalidateCache)('seo_html:');
         (0, response_1.sendSuccess)(res, result, 'Page catalog synchronized successfully');
     }
     catch (error) {
@@ -399,6 +402,7 @@ const updateRobotsTxt = async (req, res, next) => {
                 details: JSON.stringify({ warnings: validation.warnings, overridden: !!allowDangerousOverride }),
             },
         });
+        (0, memoryCache_1.invalidateCache)('seo_global_settings');
         (0, response_1.sendSuccess)(res, { content: updated.robotsTxtContent }, 'Robots.txt updated successfully');
     }
     catch (error) {
@@ -568,6 +572,8 @@ const updateGscConfig = async (req, res, next) => {
             });
             (0, memoryCache_1.invalidateCache)('public_settings');
         }
+        (0, memoryCache_1.invalidateCache)('seo_global_settings');
+        (0, memoryCache_1.invalidateCache)('seo_html:');
         const verificationSetting = await prisma_1.prisma.adminSetting
             .findUnique({ where: { key: 'GOOGLE_SITE_VERIFICATION' } })
             .catch(() => null);
@@ -625,6 +631,8 @@ const updateGlobalSeoSettings = async (req, res, next) => {
                 bingApiKey: bingApiKey !== undefined ? bingApiKey : undefined,
             },
         });
+        (0, memoryCache_1.invalidateCache)('seo_global_settings');
+        (0, memoryCache_1.invalidateCache)('seo_html:');
         (0, response_1.sendSuccess)(res, updated, 'Global SEO Settings updated successfully');
     }
     catch (error) {
