@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer';
+import nodemailer, { Transporter } from 'nodemailer';
 import { prisma } from '../lib/prisma';
 import { AppError } from '../lib/errors';
 
@@ -25,7 +25,7 @@ export interface QueuedEmailPayload {
 }
 
 let cachedSmtpConfig: SmtpConfig | null = null;
-let cachedTransporter: nodemailer.Transporter | null = null;
+let cachedTransporter: Transporter | null = null;
 
 export const clearEmailConfigCache = (): void => {
   cachedSmtpConfig = null;
@@ -103,7 +103,7 @@ export const getSmtpConfig = async (): Promise<SmtpConfig> => {
 /**
  * Get or initialize Nodemailer transporter
  */
-export const getTransporter = async (): Promise<nodemailer.Transporter | null> => {
+export const getTransporter = async (): Promise<Transporter | null> => {
   if (cachedTransporter) return cachedTransporter;
 
   const config = await getSmtpConfig();
