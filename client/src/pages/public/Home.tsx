@@ -42,7 +42,7 @@ import CompanyCard from '@/components/companies/CompanyCard'
 import SEOMeta from '@/components/seo/SEOMeta'
 import Header from '@/components/layout/Header'
 import Footer from '@/components/layout/Footer'
-import { jobsAPI, companiesAPI, publicAPI } from '@/lib/api'
+import { jobsAPI, companiesAPI, publicAPI, categoriesAPI } from '@/lib/api'
 import { JobCardSkeleton, Skeleton } from '@/components/ui/Spinner'
 import type { Job, Company } from '@/types'
 import toast from 'react-hot-toast'
@@ -51,72 +51,34 @@ import CoolPlacesToWork from '@/components/home/CoolPlacesToWork'
 
 // ─── Rich Category Definitions ──────────────────────────────────────────────
 
-const CURATED_CATEGORIES = [
-  {
-    name: 'IT & Software Development',
-    icon: <Laptop className="h-6 w-6" />,
-    color: 'from-blue-500 to-indigo-600',
-    count: '340+ Jobs',
-    popular: ['React.js', 'Node.js', 'Python', 'DevOps'],
-    slug: 'it-software',
-  },
-  {
-    name: 'Healthcare & Pharma',
-    icon: <HeartPulse className="h-6 w-6" />,
-    color: 'from-emerald-500 to-teal-600',
-    count: '210+ Jobs',
-    popular: ['MBBS Doctors', 'Staff Nurses', 'Pharmacists', 'Lab Tech'],
-    slug: 'healthcare',
-  },
-  {
-    name: 'Banking & Financial Services',
-    icon: <Landmark className="h-6 w-6" />,
-    color: 'from-amber-500 to-orange-600',
-    count: '180+ Jobs',
-    popular: ['Accountant', 'Branch Manager', 'Audit', 'Loan Officer'],
-    slug: 'finance-banking',
-  },
-  {
-    name: 'Sales, Marketing & FMCG',
-    icon: <TrendingUp className="h-6 w-6" />,
-    color: 'from-rose-500 to-pink-600',
-    count: '290+ Jobs',
-    popular: ['Area Sales Manager', 'Digital Marketing', 'B2B Sales'],
-    slug: 'sales-marketing',
-  },
-  {
-    name: 'Education & Academic Teaching',
-    icon: <GraduationCap className="h-6 w-6" />,
-    color: 'from-purple-500 to-violet-600',
-    count: '150+ Jobs',
-    popular: ['School Teachers', 'College Professors', 'Trainers'],
-    slug: 'education',
-  },
-  {
-    name: 'Engineering & Construction',
-    icon: <HardHat className="h-6 w-6" />,
-    color: 'from-cyan-500 to-blue-600',
-    count: '195+ Jobs',
-    popular: ['Civil Engineers', 'Site Supervisors', 'Electrical'],
-    slug: 'engineering',
-  },
-  {
-    name: 'Hospitality & Tourism',
-    icon: <UtensilsCrossed className="h-6 w-6" />,
-    color: 'from-yellow-500 to-amber-600',
-    count: '120+ Jobs',
-    popular: ['Hotel Staff', 'Chefs', 'Tour Coordinators'],
-    slug: 'hospitality',
-  },
-  {
-    name: 'Logistics & Supply Chain',
-    icon: <Truck className="h-6 w-6" />,
-    color: 'from-slate-600 to-gray-800',
-    count: '110+ Jobs',
-    popular: ['Warehouse Managers', 'Fleet Operations', 'Dispatch'],
-    slug: 'logistics',
-  },
-]
+const CATEGORY_STYLE_MAP: Record<string, { icon: React.ReactNode; color: string }> = {
+  'it-software': { icon: <Laptop className="h-6 w-6" />, color: 'from-blue-500 to-indigo-600' },
+  'healthcare-hospital': { icon: <HeartPulse className="h-6 w-6" />, color: 'from-emerald-500 to-teal-600' },
+  'banking-finance': { icon: <Landmark className="h-6 w-6" />, color: 'from-amber-500 to-orange-600' },
+  accounting: { icon: <Landmark className="h-6 w-6" />, color: 'from-amber-500 to-orange-600' },
+  'sales-marketing': { icon: <TrendingUp className="h-6 w-6" />, color: 'from-rose-500 to-pink-600' },
+  'digital-marketing': { icon: <TrendingUp className="h-6 w-6" />, color: 'from-rose-500 to-pink-600' },
+  'education-teaching': { icon: <GraduationCap className="h-6 w-6" />, color: 'from-purple-500 to-violet-600' },
+  'civil-construction': { icon: <HardHat className="h-6 w-6" />, color: 'from-cyan-500 to-blue-600' },
+  'hospitality-tourism': { icon: <UtensilsCrossed className="h-6 w-6" />, color: 'from-yellow-500 to-amber-600' },
+  'food-and-beverage': { icon: <UtensilsCrossed className="h-6 w-6" />, color: 'from-yellow-500 to-amber-600' },
+  'logistics-supply': { icon: <Truck className="h-6 w-6" />, color: 'from-slate-600 to-gray-800' },
+  'admin-hr': { icon: <Users className="h-6 w-6" />, color: 'from-indigo-500 to-purple-600' },
+  'bpo-and-customer-support': { icon: <Send className="h-6 w-6" />, color: 'from-teal-500 to-cyan-600' },
+  'retail-fmcg': { icon: <ShoppingBagOrDefaultIcon />, color: 'from-orange-500 to-rose-500' },
+  aviation: { icon: <Globe className="h-6 w-6" />, color: 'from-sky-500 to-blue-600' },
+  automobile: { icon: <Zap className="h-6 w-6" />, color: 'from-slate-700 to-zinc-800' },
+  'data-science': { icon: <Laptop className="h-6 w-6" />, color: 'from-violet-500 to-indigo-600' },
+}
+
+function ShoppingBagOrDefaultIcon() {
+  return <Briefcase className="h-6 w-6" />
+}
+
+const DEFAULT_CATEGORY_STYLE = {
+  icon: <Briefcase className="h-6 w-6" />,
+  color: 'from-blue-500 to-indigo-600',
+}
 
 // ─── Hero Section Component ─────────────────────────────────────────────────
 
@@ -191,7 +153,7 @@ function HeroSection() {
               <>
                 Discover{' '}
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-500 via-orange-600 to-rose-600">
-                  15,000+ career
+                  {(stats?.jobs ?? stats?.totalJobs) ? `${(stats.jobs ?? stats.totalJobs).toLocaleString()} active` : 'live career'}
                 </span>{' '}
                 opportunities
               </>
@@ -280,28 +242,37 @@ function HeroSection() {
           {[
             {
               label: 'Verified Active Jobs',
-              value: stats?.totalJobs ? `${stats.totalJobs.toLocaleString()}+` : '1,500+',
+              value: stats ? (stats.jobs ?? stats.totalJobs ?? 0).toLocaleString() : '—',
               icon: <Briefcase className="h-4 w-4 text-orange-500 shrink-0" />,
               bg: 'bg-orange-50 border-orange-200/80',
             },
             {
               label: 'Hiring Companies',
-              value: stats?.totalCompanies ? `${stats.totalCompanies.toLocaleString()}+` : '450+',
+              value: stats ? (stats.companies ?? stats.totalCompanies ?? 0).toLocaleString() : '—',
               icon: <Building2 className="h-4 w-4 text-blue-600 shrink-0" />,
               bg: 'bg-blue-50 border-blue-200/80',
             },
             {
               label: 'Registered Candidates',
-              value: stats?.totalCandidates ? `${stats.totalCandidates.toLocaleString()}+` : '12,500+',
+              value: stats ? (stats.candidates ?? stats.totalCandidates ?? 0).toLocaleString() : '—',
               icon: <Users className="h-4 w-4 text-emerald-600 shrink-0" />,
               bg: 'bg-emerald-50 border-emerald-200/80',
             },
-            {
-              label: 'Successful Placements',
-              value: stats?.totalPlacements ? `${stats.totalPlacements.toLocaleString()}+` : '2,800+',
-              icon: <Award className="h-4 w-4 text-amber-600 shrink-0" />,
-              bg: 'bg-amber-50 border-amber-200/80',
-            },
+            (stats?.placed ?? stats?.totalPlacements ?? 0) > 0
+              ? {
+                  label: 'Successful Placements',
+                  value: (stats.placed ?? stats.totalPlacements ?? 0).toLocaleString(),
+                  icon: <Award className="h-4 w-4 text-amber-600 shrink-0" />,
+                  bg: 'bg-amber-50 border-amber-200/80',
+                }
+              : {
+                  label: (stats?.applications ?? 0) > 0 ? 'Job Applications' : 'Active Sectors',
+                  value: stats
+                    ? ((stats.applications ?? 0) > 0 ? stats.applications : stats.categories ?? 0).toLocaleString()
+                    : '—',
+                  icon: <Award className="h-4 w-4 text-amber-600 shrink-0" />,
+                  bg: 'bg-amber-50 border-amber-200/80',
+                },
           ].map(({ label, value, icon, bg }) => (
             <div
               key={label}
@@ -448,7 +419,7 @@ function FeaturedJobs() {
           <div className="mt-10 text-center">
             <Link to="/jobs">
               <button className="border border-gray-300 text-gray-700 hover:border-blue-600 hover:text-blue-600 font-semibold text-sm px-8 py-3 rounded-xl transition-colors">
-                Explore All {jobsToDisplay.length}+ Jobs in Northeast →
+                Explore All Active Jobs in Northeast →
               </button>
             </Link>
           </div>
@@ -461,6 +432,21 @@ function FeaturedJobs() {
 // ─── Popular Categories Component ───────────────────────────────────────────
 
 function PopularCategories() {
+  const { data: categoriesRes, isLoading } = useQuery({
+    queryKey: ['home-categories'],
+    queryFn: () => categoriesAPI.getAll(),
+    staleTime: 30 * 1000,
+  })
+
+  const allCategories: any[] = categoriesRes?.data?.data || []
+  const topCategories = [...allCategories]
+    .sort(
+      (a, b) =>
+        (b._count?.jobs ?? 0) - (a._count?.jobs ?? 0) ||
+        String(a.name || '').localeCompare(String(b.name || ''))
+    )
+    .slice(0, 8)
+
   return (
     <section className="py-16 bg-[#F8FAFC] border-y border-slate-200/70">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -477,48 +463,62 @@ function PopularCategories() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {CURATED_CATEGORIES.map((cat) => (
-            <Link
-              key={cat.slug}
-              to={`/jobs?category=${encodeURIComponent(cat.slug)}`}
-              className="group bg-white rounded-2xl p-5 border border-slate-200/80 hover:border-slate-300 hover:shadow-md transition-all duration-200 flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div className={`h-12 w-12 rounded-xl bg-gradient-to-br ${cat.color} flex items-center justify-center text-white shadow-xs group-hover:scale-105 transition-transform duration-200`}>
-                    {cat.icon}
+        {isLoading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="bg-white rounded-2xl p-5 border border-slate-200/80 h-44">
+                <Skeleton className="h-12 w-12 rounded-xl mb-4" />
+                <Skeleton className="h-5 w-3/4 mb-2" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {topCategories.map((cat) => {
+              const style = CATEGORY_STYLE_MAP[cat.slug] || DEFAULT_CATEGORY_STYLE
+              const jobCount = cat._count?.jobs ?? 0
+              return (
+                <Link
+                  key={cat.id || cat.slug}
+                  to={`/jobs?category=${encodeURIComponent(cat.slug)}`}
+                  className="group bg-white rounded-2xl p-5 border border-slate-200/80 hover:border-slate-300 hover:shadow-md transition-all duration-200 flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-4">
+                      <div className={`h-12 w-12 rounded-xl bg-gradient-to-br ${style.color} flex items-center justify-center text-white shadow-xs group-hover:scale-105 transition-transform duration-200`}>
+                        {style.icon}
+                      </div>
+                      <span className="text-xs font-semibold text-slate-600 bg-slate-100 border border-slate-200/70 px-2.5 py-1 rounded-full">
+                        {jobCount} {jobCount === 1 ? 'Job' : 'Jobs'}
+                      </span>
+                    </div>
+
+                    <h3 className="font-bold text-base text-slate-900 group-hover:text-blue-600 transition-colors">
+                      {cat.name}
+                    </h3>
+
+                    {cat.description && (
+                      <p className="mt-2 text-xs text-slate-500 line-clamp-2">
+                        {cat.description}
+                      </p>
+                    )}
                   </div>
-                  <span className="text-xs font-semibold text-slate-600 bg-slate-100 border border-slate-200/70 px-2.5 py-1 rounded-full">
-                    {cat.count}
-                  </span>
-                </div>
 
-                <h3 className="font-bold text-base text-slate-900 group-hover:text-blue-600 transition-colors">
-                  {cat.name}
-                </h3>
-
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {cat.popular.slice(0, 3).map((p) => (
-                    <span key={p} className="text-[11px] text-slate-500 bg-slate-50 border border-slate-100 px-2 py-0.5 rounded-md font-medium">
-                      {p}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-slate-500 group-hover:text-blue-600 transition-colors">
-                <span>View Openings</span>
-                <ChevronRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </Link>
-          ))}
-        </div>
+                  <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-slate-500 group-hover:text-blue-600 transition-colors">
+                    <span>{jobCount > 0 ? 'View Openings' : 'Browse Sector'}</span>
+                    <ChevronRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
+                  </div>
+                </Link>
+              )
+            })}
+          </div>
+        )}
 
         <div className="text-center mt-10">
           <Link to="/categories">
             <button className="bg-white hover:bg-slate-50 border border-slate-300 hover:border-slate-400 text-slate-800 font-semibold px-8 py-3 rounded-xl transition-colors text-sm shadow-xs cursor-pointer">
-              View All 25+ Categories
+              {allCategories.length > 0 ? `View All ${allCategories.length} Categories` : 'View All Categories'}
             </button>
           </Link>
         </div>
@@ -569,7 +569,7 @@ function HowItWorks() {
     {
       step: '03',
       title: 'Screen & Hire Local Talent',
-      desc: 'Browse our database of 12,000+ Northeast candidates and schedule interviews seamlessly.',
+      desc: 'Browse our verified database of Northeast candidates and schedule interviews seamlessly.',
       icon: <Award className="h-6 w-6 text-accent-500" />,
     },
   ]
@@ -954,7 +954,7 @@ function EmployerCTA() {
               Hire Top Local Talent in Northeast India
             </h2>
             <p className="text-gray-300 text-sm sm:text-base leading-relaxed mb-6">
-              Post your job openings in minutes, access 12,000+ verified resumes across Assam & NE states, and shortlist qualified candidates with custom screening tests.
+              Post your job openings in minutes, access verified candidate resumes across Assam & NE states, and shortlist qualified candidates with custom screening tests.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-8 text-xs sm:text-sm text-gray-200">

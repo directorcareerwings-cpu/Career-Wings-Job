@@ -41,6 +41,7 @@ const errors_1 = require("../lib/errors");
 const auth_service_1 = require("../services/auth.service");
 const email_service_1 = require("../services/email.service");
 const otp_service_1 = require("../services/otp.service");
+const memoryCache_1 = require("../lib/memoryCache");
 // Validation rules
 exports.registerValidation = [
     (0, express_validator_1.body)('email').isEmail().normalizeEmail().withMessage('Valid email required'),
@@ -138,6 +139,11 @@ const register = async (req, res, next) => {
             }
             return newUser;
         });
+        (0, memoryCache_1.invalidateCache)('public_stats');
+        if (role === 'EMPLOYER') {
+            (0, memoryCache_1.invalidateCache)('public_companies');
+            (0, memoryCache_1.invalidateCache)('public_top_companies');
+        }
         const accessToken = (0, auth_service_1.generateAccessToken)(user.id, user.role, user.email);
         const refreshToken = await (0, auth_service_1.generateRefreshToken)(user.id);
         // Set refresh token as httpOnly cookie

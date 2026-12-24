@@ -52,21 +52,36 @@ const searchJobs = async (req, res, next) => {
             status: { in: ['PUBLISHED', 'FEATURED'] },
             deletedAt: null,
         };
+        const andClauses = [];
         if (searchTerm) {
-            where.OR = [
-                { title: { contains: searchTerm } },
-                { description: { contains: searchTerm } },
-                { company: { name: { contains: searchTerm } } },
-            ];
+            andClauses.push({
+                OR: [
+                    { title: { contains: searchTerm } },
+                    { description: { contains: searchTerm } },
+                    { company: { name: { contains: searchTerm } } },
+                ],
+            });
         }
         if (category)
             where.category = { slug: category };
-        if (location)
-            where.OR = [
-                ...(where.OR || []),
-                { location: { slug: location } },
-                { locationText: { contains: location } },
-            ];
+        if (location) {
+            const locRaw = String(location).trim();
+            const locRecord = await prisma_1.prisma.location.findUnique({
+                where: { slug: locRaw },
+                select: { id: true, city: true },
+            }).catch(() => null);
+            const locText = locRecord?.city || locRaw.replace(/-/g, ' ');
+            andClauses.push({
+                OR: [
+                    { location: { slug: locRaw } },
+                    { city: { contains: locText } },
+                    { locationText: { contains: locText } },
+                ],
+            });
+        }
+        if (andClauses.length > 0) {
+            where.AND = andClauses;
+        }
         if (jobType)
             where.jobType = jobType.toUpperCase();
         if (workMode)

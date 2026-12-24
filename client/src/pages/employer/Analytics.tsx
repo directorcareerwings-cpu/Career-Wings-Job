@@ -22,7 +22,7 @@ export default function Analytics() {
     fetchAnalytics()
   }, [])
 
-  const stats = data?.stats || { totalJobs: 3, activeJobs: 2, totalApplications: 14, totalViews: 320 }
+  const stats = data?.stats || { totalJobs: 0, activeJobs: 0, totalApplications: 0, totalViews: 0 }
 
   return (
     <EmployerLayout>

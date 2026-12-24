@@ -14,6 +14,8 @@ const invalidatePublicJobCaches = () => {
     (0, memoryCache_1.invalidateCache)('public_stats');
     (0, memoryCache_1.invalidateCache)('public_top_companies');
     (0, memoryCache_1.invalidateCache)('public_companies');
+    (0, memoryCache_1.invalidateCache)('public_categories');
+    (0, memoryCache_1.invalidateCache)('public_locations');
     (0, memoryCache_1.invalidateCache)('seo_html:');
     (0, memoryCache_1.invalidateCache)('sitemap_xml:');
 };

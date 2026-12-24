@@ -60,19 +60,36 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
       deletedAt: null,
     };
 
+    const andClauses: any[] = [];
+
     if (searchTerm) {
-      where.OR = [
-        { title: { contains: searchTerm } },
-        { description: { contains: searchTerm } },
-        { company: { name: { contains: searchTerm } } },
-      ];
+      andClauses.push({
+        OR: [
+          { title: { contains: searchTerm } },
+          { description: { contains: searchTerm } },
+          { company: { name: { contains: searchTerm } } },
+        ],
+      });
     }
     if (category) where.category = { slug: category as string };
-    if (location) where.OR = [
-      ...(where.OR || []),
-      { location: { slug: location as string } },
-      { locationText: { contains: location as string } },
-    ];
+    if (location) {
+      const locRaw = String(location).trim();
+      const locRecord = await prisma.location.findUnique({
+        where: { slug: locRaw },
+        select: { id: true, city: true },
+      }).catch(() => null);
+      const locText = locRecord?.city || locRaw.replace(/-/g, ' ');
+      andClauses.push({
+        OR: [
+          { location: { slug: locRaw } },
+          { city: { contains: locText } },
+          { locationText: { contains: locText } },
+        ],
+      });
+    }
+    if (andClauses.length > 0) {
+      where.AND = andClauses;
+    }
     if (jobType) where.jobType = (jobType as string).toUpperCase();
     if (workMode) where.workMode = (workMode as string).toLowerCase();
     if (experienceMin) where.experienceMin = { lte: parseInt(experienceMin as string, 10) };

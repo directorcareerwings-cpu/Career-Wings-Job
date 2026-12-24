@@ -51,13 +51,13 @@ export default function AdminDashboard() {
   }
 
   const stats = data?.stats || {
-    totalCandidates: 10,
-    totalEmployers: 5,
-    activeJobs: 3,
+    totalCandidates: 0,
+    totalEmployers: 0,
+    activeJobs: 0,
     pendingJobs: 0,
-    totalApplications: 20,
-    thisMonthRevenue: 2498,
-    activeSubscriptions: 2,
+    totalApplications: 0,
+    thisMonthRevenue: 0,
+    activeSubscriptions: 0,
   }
 
   const pendingJobs = data?.pendingJobsList || []

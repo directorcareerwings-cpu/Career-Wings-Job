@@ -452,7 +452,7 @@ export default function CandidateSubscription() {
                         <span className="font-bold text-slate-800">
                           {pkgLimits.jobApplications === -1
                             ? 'Unlimited'
-                            : `${pkgLimits.jobApplications || 15} Applications`}
+                            : `${pkgLimits.jobApplications ?? 0} Applications`}
                         </span>
                       </div>
                       <div>

@@ -381,7 +381,7 @@ export default function BlogDetail() {
             <div className="flex flex-wrap justify-center gap-3">
               <Link to="/jobs">
                 <Button size="lg" className="rounded-2xl px-6 bg-orange-600 hover:bg-orange-700 text-white font-bold border-0 shadow-lg shadow-orange-600/30">
-                  Search 15,000+ Jobs
+                  Explore Verified Jobs
                 </Button>
               </Link>
               <Link

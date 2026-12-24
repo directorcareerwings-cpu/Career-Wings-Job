@@ -470,25 +470,25 @@ export default function EmployerSubscription() {
                       <div className="flex justify-between">
                         <span className="text-slate-500">Active Job Postings:</span>
                         <span className="font-bold text-slate-800">
-                          {pkgLimits.jobPostings === -1 ? 'Unlimited' : `${pkgLimits.jobPostings || 2} Listings`}
+                          {pkgLimits.jobPostings === -1 ? 'Unlimited' : `${pkgLimits.jobPostings ?? 0} Listings`}
                         </span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-slate-500">Featured Jobs:</span>
                         <span className="font-bold text-slate-800">
-                          {pkgLimits.featuredJobs || 0} Featured
+                          {pkgLimits.featuredJobs ?? 0} Featured
                         </span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-slate-500">Resume Searches:</span>
                         <span className="font-bold text-slate-800">
-                          {pkgLimits.resumeSearches === -1 ? 'Unlimited' : `${pkgLimits.resumeSearches || 15} Searches`}
+                          {pkgLimits.resumeSearches === -1 ? 'Unlimited' : `${pkgLimits.resumeSearches ?? 0} Searches`}
                         </span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-slate-500">Resume Downloads:</span>
                         <span className="font-bold text-slate-800">
-                          {pkgLimits.resumeDownloads === -1 ? 'Unlimited' : `${pkgLimits.resumeDownloads || 10} Downloads`}
+                          {pkgLimits.resumeDownloads === -1 ? 'Unlimited' : `${pkgLimits.resumeDownloads ?? 0} Downloads`}
                         </span>
                       </div>
                     </div>

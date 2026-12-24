@@ -9,6 +9,8 @@ export const invalidatePublicJobCaches = () => {
   invalidateCache('public_stats');
   invalidateCache('public_top_companies');
   invalidateCache('public_companies');
+  invalidateCache('public_categories');
+  invalidateCache('public_locations');
   invalidateCache('seo_html:');
   invalidateCache('sitemap_xml:');
 };

@@ -10,6 +10,7 @@ const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const slugify_1 = __importDefault(require("slugify"));
 const prisma_1 = require("../lib/prisma");
 const response_1 = require("../lib/response");
+const memoryCache_1 = require("../lib/memoryCache");
 const errors_1 = require("../lib/errors");
 const aiImport_service_1 = require("../services/aiImport.service");
 const persistentUploads = (0, prisma_1.getPersistentUploadsDir)();
@@ -580,6 +581,7 @@ async function runBatchImport(jobId, rawRows, mappings, duplicateStrategy, origi
         },
     });
     console.log(`✅ AI Import Job #${jobId} completed! Success: ${successCount}, Updated: ${updatedCount}, Skipped: ${skippedCount}, Failed: ${failedCount}`);
+    (0, memoryCache_1.invalidateCache)('public_stats');
 }
 // GET /api/admin/smart-import/job/:id
 const getJobProgressHandler = async (req, res, next) => {

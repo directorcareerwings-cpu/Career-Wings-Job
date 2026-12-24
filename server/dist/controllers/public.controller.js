@@ -32,18 +32,31 @@ const getStats = async (req, res, next) => {
             (0, response_1.sendSuccess)(res, cached);
             return;
         }
-        const [totalJobs, totalCompanies, totalCandidates] = await Promise.all([
+        const [totalJobs, totalCompanies, totalCandidates, totalEmployers, totalCategories, totalLocations, totalApplications, totalPlaced,] = await Promise.all([
             prisma_1.prisma.job.count({ where: { status: { in: ['PUBLISHED', 'FEATURED'] }, deletedAt: null } }),
             prisma_1.prisma.company.count({ where: { deletedAt: null } }),
             prisma_1.prisma.candidate.count({ where: { deletedAt: null } }),
+            prisma_1.prisma.employer.count({ where: { deletedAt: null } }),
+            prisma_1.prisma.category.count({ where: { isActive: true } }),
+            prisma_1.prisma.location.count(),
+            prisma_1.prisma.application.count({ where: { deletedAt: null } }),
+            prisma_1.prisma.application.count({ where: { status: 'SELECTED', deletedAt: null } }),
         ]);
         const payload = {
-            jobs: totalJobs || 1250,
-            companies: totalCompanies || 450,
-            candidates: totalCandidates || 15000,
-            placed: 3800,
+            jobs: totalJobs,
+            companies: totalCompanies,
+            candidates: totalCandidates,
+            placed: totalPlaced,
+            employers: totalEmployers,
+            categories: totalCategories,
+            locations: totalLocations,
+            applications: totalApplications,
+            totalJobs,
+            totalCompanies,
+            totalCandidates,
+            totalPlacements: totalPlaced,
         };
-        (0, memoryCache_1.setCached)('public_stats', payload, 60);
+        (0, memoryCache_1.setCached)('public_stats', payload, 30);
         (0, response_1.sendSuccess)(res, payload);
     }
     catch (error) {
@@ -318,6 +331,16 @@ const getCategoryBySlug = async (req, res, next) => {
     }
 };
 exports.getCategoryBySlug = getCategoryBySlug;
+const doesJobMatchLocation = (job, loc) => {
+    if (job.locationId)
+        return job.locationId === loc.id;
+    const cityLower = loc.city.trim().toLowerCase();
+    if (!cityLower)
+        return false;
+    const jCity = (job.city || '').trim().toLowerCase();
+    const jLocText = (job.locationText || '').trim().toLowerCase();
+    return jCity.includes(cityLower) || jLocText.includes(cityLower);
+};
 const getLocations = async (req, res, next) => {
     try {
         const cached = (0, memoryCache_1.getCached)('public_locations');
@@ -325,18 +348,23 @@ const getLocations = async (req, res, next) => {
             (0, response_1.sendSuccess)(res, cached);
             return;
         }
-        const locations = await prisma_1.prisma.location.findMany({
-            include: {
-                _count: {
-                    select: {
-                        jobs: { where: { status: { in: ['PUBLISHED', 'FEATURED'] }, deletedAt: null } },
-                    },
-                },
+        const [locations, activeJobs] = await Promise.all([
+            prisma_1.prisma.location.findMany({
+                orderBy: [{ isPopular: 'desc' }, { city: 'asc' }],
+            }),
+            prisma_1.prisma.job.findMany({
+                where: { status: { in: ['PUBLISHED', 'FEATURED'] }, deletedAt: null },
+                select: { id: true, locationId: true, city: true, locationText: true },
+            }),
+        ]);
+        const enrichedLocations = locations.map((loc) => ({
+            ...loc,
+            _count: {
+                jobs: activeJobs.filter((job) => doesJobMatchLocation(job, loc)).length,
             },
-            orderBy: [{ isPopular: 'desc' }, { city: 'asc' }],
-        });
-        (0, memoryCache_1.setCached)('public_locations', locations, 60);
-        (0, response_1.sendSuccess)(res, locations);
+        }));
+        (0, memoryCache_1.setCached)('public_locations', enrichedLocations, 30);
+        (0, response_1.sendSuccess)(res, enrichedLocations);
     }
     catch (error) {
         next(error);
@@ -347,17 +375,38 @@ const getLocationBySlug = async (req, res, next) => {
     try {
         const location = await prisma_1.prisma.location.findUnique({
             where: { slug: req.params.slug },
-            include: {
-                jobs: {
-                    where: { status: { in: ['PUBLISHED', 'FEATURED'] }, deletedAt: null },
-                    include: { company: true, category: true },
-                    take: 20,
-                },
-            },
         });
         if (!location)
             throw new errors_1.AppError('Location not found', 404);
-        (0, response_1.sendSuccess)(res, location);
+        const jobWhere = {
+            status: { in: ['PUBLISHED', 'FEATURED'] },
+            deletedAt: null,
+            OR: [
+                { locationId: location.id },
+                {
+                    locationId: null,
+                    OR: [
+                        { city: { contains: location.city } },
+                        { locationText: { contains: location.city } },
+                    ],
+                },
+            ],
+        };
+        const [jobs, totalJobs] = await Promise.all([
+            prisma_1.prisma.job.findMany({
+                where: jobWhere,
+                include: { company: true, category: true },
+                orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
+                take: 100,
+            }),
+            prisma_1.prisma.job.count({ where: jobWhere }),
+        ]);
+        (0, response_1.sendSuccess)(res, {
+            ...location,
+            jobs,
+            totalJobs,
+            _count: { jobs: totalJobs },
+        });
     }
     catch (error) {
         next(error);

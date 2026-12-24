@@ -14,15 +14,18 @@ export default function CandidateDashboard() {
   const { user } = useAuthStore()
   const [profile, setProfile] = useState<any>(null)
   const [applications, setApplications] = useState<Application[]>([])
+  const [totalApplications, setTotalApplications] = useState(0)
+  const [savedJobsCount, setSavedJobsCount] = useState(0)
   const [subscription, setSubscription] = useState<any>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     const loadDashboard = async () => {
       try {
-        const [profRes, appRes, subRes] = await Promise.all([
+        const [profRes, appRes, savedRes, subRes] = await Promise.all([
           candidateAPI.getProfile().catch(() => ({ data: { data: null } })),
-          candidateAPI.getApplications({ limit: 5 }).catch(() => ({ data: { data: [] } })),
+          candidateAPI.getApplications({ limit: 200 }).catch(() => ({ data: { data: [] } })),
+          candidateAPI.getSavedJobs().catch(() => ({ data: { data: [] } })),
           candidateAPI.getSubscription().catch(() => ({ data: { data: null } })),
         ])
 
@@ -33,6 +36,9 @@ export default function CandidateDashboard() {
           ? appRes.data
           : []
         setApplications(apps)
+        setTotalApplications(Number(appRes.data?.pagination?.total ?? apps.length))
+        const saved = Array.isArray(savedRes.data?.data) ? savedRes.data.data : []
+        setSavedJobsCount(saved.length)
         setSubscription(subRes.data?.data || null)
       } catch (err) {
         console.error(err)
@@ -44,7 +50,7 @@ export default function CandidateDashboard() {
     loadDashboard()
   }, [])
 
-  const completion = profile?.profileCompletion || 65
+  const completion = profile?.profileCompletion ?? 0
 
   return (
     <CandidateLayout>
@@ -69,7 +75,7 @@ export default function CandidateDashboard() {
             to="/jobs"
             className="px-5 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm shadow-md transition flex items-center gap-2 flex-shrink-0"
           >
-            Explore 1,000+ Jobs
+            Explore Active Jobs
             <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
@@ -109,7 +115,7 @@ export default function CandidateDashboard() {
               <Briefcase className="w-6 h-6" />
             </div>
             <div>
-              <span className="text-2xl font-black text-slate-900">{applications?.length || 0}</span>
+              <span className="text-2xl font-black text-slate-900">{totalApplications}</span>
               <p className="text-xs text-slate-500 font-medium mt-0.5">Applied Jobs</p>
             </div>
           </div>
@@ -126,15 +132,18 @@ export default function CandidateDashboard() {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center gap-4">
+          <Link
+            to="/saved-jobs"
+            className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm hover:border-purple-200 transition flex items-center gap-4"
+          >
             <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
               <Bookmark className="w-6 h-6" />
             </div>
             <div>
-              <span className="text-2xl font-black text-slate-900">Active</span>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">Job Alerts</p>
+              <span className="text-2xl font-black text-slate-900">{savedJobsCount}</span>
+              <p className="text-xs text-slate-500 font-medium mt-0.5">Saved Jobs</p>
             </div>
-          </div>
+          </Link>
 
           <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center gap-4">
             <div className="w-12 h-12 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center flex-shrink-0">
@@ -142,7 +151,7 @@ export default function CandidateDashboard() {
             </div>
             <div>
               <span className="text-2xl font-black text-slate-900">
-                {subscription?.package?.name?.split(' ')[0] || 'Standard'}
+                {subscription?.package?.name?.split(' ')[0] || 'Free'}
               </span>
               <p className="text-xs text-slate-500 font-medium mt-0.5">Current Plan</p>
             </div>
@@ -160,7 +169,7 @@ export default function CandidateDashboard() {
 
           {applications && applications.length > 0 ? (
             <div className="divide-y divide-slate-100">
-              {applications.map((app) => (
+              {applications.slice(0, 5).map((app) => (
                 <div key={app.id} className="py-4 flex items-center justify-between gap-4">
                   <div>
                     <h4 className="font-bold text-slate-900 text-sm">{app.job?.title || 'Job Position'}</h4>

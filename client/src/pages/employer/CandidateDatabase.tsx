@@ -488,31 +488,29 @@ function mapApiCandidatesToRecords(apiCandidates: any[]): CandidateRecord[] {
     firstName: c.firstName,
     lastName: c.lastName,
     headline: c.headline || 'Active Job Seeker',
-    currentLocation: c.currentLocation || 'Guwahati, Assam',
+    currentLocation: c.currentLocation || [c.city, c.state].filter(Boolean).join(', ') || 'Location Not Specified',
     city: c.city || null,
     state: c.state || null,
-    educationLevel: c.educationLevel || 'Graduate / Diploma',
-    highestDegree: c.highestDegree || 'B.A',
-    totalExperience: c.totalExperience ?? 2,
+    educationLevel: c.educationLevel || 'Not Specified',
+    highestDegree: c.highestDegree || '',
+    totalExperience: typeof c.totalExperience === 'number' ? c.totalExperience : 0,
     gender: c.gender || 'Not specified',
     profilePhoto: c.profilePhoto,
     resumeFile: c.resumeFile,
     resumeFileName: c.resumeFileName,
-    email: c.email || 'ca***@example.com',
-    realEmail: c.realEmail || c.email || 'candidate@example.com',
-    phone: c.phone || '📱 -',
-    realPhone: c.realPhone || c.phone || '+91 98765 43210',
-    activeUntil: '2027-08-30',
-    priorityTier: (c.firstName === 'Priya' || c.firstName === 'Bikash' ? 'PREMIUM' : 'BASIC') as any,
+    email: c.email || '',
+    realEmail: c.realEmail || c.email || '',
+    phone: c.phone || 'Not Provided',
+    realPhone: c.realPhone || c.phone || '',
+    activeUntil: c.updatedAt ? new Date(c.updatedAt).toISOString().split('T')[0] : '',
+    priorityTier: (c.isFeatured ? 'PREMIUM' : 'BASIC') as any,
     interviewPool: true,
     isVerifiedResume: Boolean(c.resumeFile || c.resumeFileName),
     isUnlocked: Boolean(c.isUnlocked),
     isViewed: Boolean(c.isViewed || c.isUnlocked),
-    skills: c.candidateSkills?.map((cs: any) => cs.skill?.name || cs.name) || [
-      'Professional Communications',
-      'Job Search Readiness',
-      'Industry Domain',
-    ],
+    skills: Array.isArray(c.candidateSkills)
+      ? c.candidateSkills.map((cs: any) => cs.skill?.name || cs.name).filter(Boolean)
+      : [],
     currentRole: c.currentRole || null,
     currentCompany: c.currentCompany || null,
     college: c.college || null,
@@ -540,21 +538,21 @@ export default function CandidateDatabase() {
   const currentUserId = user?.id || user?._id || null
   const { educationLevels, highestDegrees } = useEducationMaster()
   const [adminLocations, setAdminLocations] = useState<{ id: string; city: string; state: string }[]>([])
-  const [candidates, setCandidates] = useState<CandidateRecord[]>(DEFAULT_CANDIDATES)
-  const [loading, setLoading] = useState(false)
+  const [candidates, setCandidates] = useState<CandidateRecord[]>([])
+  const [loading, setLoading] = useState(true)
   const [loadingMoreProfiles, setLoadingMoreProfiles] = useState(false)
   const [totalDbProfiles, setTotalDbProfiles] = useState<number | null>(null)
   const [sub, setSub] = useState<any>(null)
 
   // Resume Access quota (synced from API)
-  const [cvLimit, setCvLimit] = useState<number>(25)
+  const [cvLimit, setCvLimit] = useState<number>(0)
   const [cvUsed, setCvUsed] = useState<number>(0)
-  const [cvRemaining, setCvRemaining] = useState<number>(25)
+  const [cvRemaining, setCvRemaining] = useState<number>(0)
 
   // Job Posts quota (synced from API)
-  const [jobPostLimit, setJobPostLimit] = useState<number>(5)
+  const [jobPostLimit, setJobPostLimit] = useState<number>(0)
   const [jobPostUsed, setJobPostUsed] = useState<number>(0)
-  const [jobPostRemaining, setJobPostRemaining] = useState<number>(5)
+  const [jobPostRemaining, setJobPostRemaining] = useState<number>(0)
 
   // Subscription expiry
   const [planExpiry, setPlanExpiry] = useState<string>('')
@@ -685,12 +683,16 @@ export default function CandidateDatabase() {
   useEffect(() => {
     clearLegacyGlobalViewedStorage()
     sessionMarkedViewedRef.current = new Set()
-    setCandidates(DEFAULT_CANDIDATES)
+    setCandidates([])
+    setLoading(true)
     setSelectedCandidate(null)
     setUnlockedCandidateIds(new Set())
     setViewedIds(readStoredViewedIds(currentUserId))
 
-    if (!currentUserId) return
+    if (!currentUserId) {
+      setLoading(false)
+      return
+    }
 
     let isMounted = true
 
@@ -699,15 +701,8 @@ export default function CandidateDatabase() {
 
       setCandidates((prev) => {
         const map = new Map<string, CandidateRecord>()
-        const defaultIds = new Set(DEFAULT_CANDIDATES.map((d) => d.id))
-        // Preserve already loaded real DB records first, append newly fetched DB records, keep fallback defaults at end
-        prev.forEach((c) => {
-          if (!defaultIds.has(c.id)) map.set(c.id, c)
-        })
+        prev.forEach((c) => map.set(c.id, c))
         realCands.forEach((c) => map.set(c.id, c))
-        prev.forEach((c) => {
-          if (defaultIds.has(c.id) && !map.has(c.id)) map.set(c.id, c)
-        })
         return Array.from(map.values())
       })
 
@@ -735,14 +730,14 @@ export default function CandidateDatabase() {
         setSub(s)
 
         // Resume Access
-        const cvLim = s.limits?.resumeDownloads ?? s.limits?.cvAccess ?? 25
+        const cvLim = s.limits?.resumeDownloads ?? s.limits?.cvAccess ?? 0
         const cvUse = s.usage?.resumeDownloads ?? s.usage?.cvAccess ?? 0
         setCvLimit(cvLim)
         setCvUsed(cvUse)
         setCvRemaining(cvLim === -1 ? 999999 : Math.max(0, cvLim - cvUse))
 
         // Job Posts
-        const jpLim = s.limits?.jobPosts ?? s.limits?.jobPostings ?? 5
+        const jpLim = s.limits?.jobPosts ?? s.limits?.jobPostings ?? 0
         const jpUse = s.usage?.jobPosts ?? s.usage?.jobPostings ?? 0
         setJobPostLimit(jpLim)
         setJobPostUsed(jpUse)
@@ -779,13 +774,14 @@ export default function CandidateDatabase() {
         syncViewedIdsFromServer(serverViewedIds)
       }
 
-      if (totalFromDb > 0) {
+      if (totalFromDb >= 0) {
         setTotalDbProfiles(totalFromDb)
       }
 
       if (Array.isArray(firstPageRaw) && firstPageRaw.length > 0) {
         mergeRealCandidates(mapApiCandidatesToRecords(firstPageRaw))
       }
+      setLoading(false)
 
       // Automatically fetch remaining pages so all database candidate profiles are available
       if (totalPagesToFetch > 1) {

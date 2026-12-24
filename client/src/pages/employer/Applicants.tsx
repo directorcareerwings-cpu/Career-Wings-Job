@@ -1088,31 +1088,41 @@ export default function Applicants() {
 
                           {/* Candidate Metadata Pills */}
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 mt-1">
-                            <span className="flex items-center gap-1 text-slate-700 font-medium">
-                              <User className="w-3.5 h-3.5 text-slate-400" />
-                              {candidate.gender || 'Female'}, 24 yr
-                            </span>
-                            <span>•</span>
+                            {candidate.gender && (
+                              <>
+                                <span className="flex items-center gap-1 text-slate-700 font-medium">
+                                  <User className="w-3.5 h-3.5 text-slate-400" />
+                                  {candidate.gender}
+                                </span>
+                                <span>•</span>
+                              </>
+                            )}
                             <span className="flex items-center gap-1 text-slate-700 font-medium">
                               <Briefcase className="w-3.5 h-3.5 text-slate-400" />
-                              {candidate.totalExperience || 4} yrs
+                              {typeof candidate.totalExperience === 'number'
+                                ? candidate.totalExperience === 0
+                                  ? 'Fresher'
+                                  : `${candidate.totalExperience} yrs`
+                                : 'Experience N/A'}
                             </span>
                             <span>•</span>
                             <span className="flex items-center gap-1 text-slate-700 font-medium">
                               <IndianRupee className="w-3.5 h-3.5 text-slate-400" />
-                              ₹{candidate.expectedSalaryMin ? candidate.expectedSalaryMin.toLocaleString('en-IN') : '10,000'} - ₹{candidate.expectedSalaryMax ? candidate.expectedSalaryMax.toLocaleString('en-IN') : '12,000'}/mo
+                              {candidate.expectedSalaryMin || candidate.expectedSalaryMax
+                                ? `${candidate.expectedSalaryMin ? `₹${candidate.expectedSalaryMin.toLocaleString('en-IN')}` : 'Not specified'} - ${candidate.expectedSalaryMax ? `₹${candidate.expectedSalaryMax.toLocaleString('en-IN')}` : 'Open'}/mo`
+                                : 'Salary Not Disclosed'}
                             </span>
                             <span>•</span>
                             <span className="flex items-center gap-1 text-slate-700 font-medium">
                               <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                              {candidate.currentLocation || 'Bangalore, India'}
+                              {candidate.currentLocation || 'Location Not Specified'}
                             </span>
-                            {isNumberViewed && (
+                            {isNumberViewed && candidate.phone && (
                               <>
                                 <span>•</span>
                                 <span className="flex items-center gap-1 text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60">
                                   <Phone className="w-3 h-3 text-emerald-600" />
-                                  {formatDisplayPhone(candidate.phone || '9876543210')}
+                                  {formatDisplayPhone(candidate.phone)}
                                 </span>
                               </>
                             )}
@@ -1177,20 +1187,16 @@ export default function Applicants() {
                       )}
                     </div>
 
-                    {/* Candidate Education & Languages */}
+                    {/* Candidate Education */}
                     <div className="space-y-1 text-xs text-slate-600">
                       <div className="flex items-center gap-1.5">
                         <GraduationCap className="w-3.5 h-3.5 text-slate-400" />
                         <span>
                           Education:{' '}
                           <strong className="text-slate-800">
-                            {candidate.highestDegree || candidate.educationLevel || 'Bachelor Degree'}
+                            {candidate.highestDegree || candidate.educationLevel || 'Not Specified'}
                           </strong>
                         </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Languages className="w-3.5 h-3.5 text-slate-400" />
-                        <span>Language: English | Assamese | Hindi</span>
                       </div>
                     </div>
 
@@ -1200,14 +1206,21 @@ export default function Applicants() {
                       <div className="flex flex-wrap items-center gap-2">
                         {isNumberViewed ? (
                           <div className="flex flex-wrap items-center gap-2">
-                            <a
-                              href={`tel:${candidate.phone || '9876543210'}`}
-                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition cursor-pointer"
-                              title="Click to Call"
-                            >
-                              <Phone className="w-3.5 h-3.5" />
-                              {formatDisplayPhone(candidate.phone || '9876543210')}
-                            </a>
+                            {candidate.phone ? (
+                              <a
+                                href={`tel:${candidate.phone}`}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition cursor-pointer"
+                                title="Click to Call"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                                {formatDisplayPhone(candidate.phone)}
+                              </a>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 text-slate-500 font-semibold text-xs">
+                                <Phone className="w-3.5 h-3.5" />
+                                Phone Not Provided
+                              </span>
+                            )}
                             {sessionRevealedIds.has(app.id) && (
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
                                 <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -1227,17 +1240,19 @@ export default function Applicants() {
                         )}
 
                         {/* WhatsApp Button */}
-                        <a
-                          href={`https://wa.me/91${(candidate.phone || '9876543210').replace(/\D/g, '')}?text=${encodeURIComponent(
-                            `Hello ${candidate.firstName}, we reviewed your application for "${job?.title || 'Job'}" at Career Wings.`
-                          )}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-8 h-8 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 flex items-center justify-center transition shadow-2xs"
-                          title="Chat on WhatsApp"
-                        >
-                          <MessageCircle className="w-4 h-4" />
-                        </a>
+                        {candidate.phone && (
+                          <a
+                            href={`https://wa.me/91${candidate.phone.replace(/\D/g, '')}?text=${encodeURIComponent(
+                              `Hello ${candidate.firstName}, we reviewed your application for "${job?.title || 'Job'}" at Career Wings.`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-8 h-8 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 flex items-center justify-center transition shadow-2xs"
+                            title="Chat on WhatsApp"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                          </a>
+                        )}
 
                         {/* System SMS Button */}
                         <button
@@ -1348,18 +1363,22 @@ export default function Applicants() {
               <div>
                 <span className="font-bold text-slate-900 block mb-1">About / Summary:</span>
                 <p className="bg-slate-50 p-3 rounded-xl leading-relaxed text-slate-600">
-                  {selectedCandidateModal.summary || 'Professional candidate registered on Career Wings portal.'}
+                  {selectedCandidateModal.summary || 'No profile summary provided.'}
                 </p>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <span className="font-bold text-slate-900 block mb-1">Highest Degree:</span>
-                  <p>{selectedCandidateModal.highestDegree || selectedCandidateModal.educationLevel || 'Bachelor Degree'}</p>
+                  <p>{selectedCandidateModal.highestDegree || selectedCandidateModal.educationLevel || 'Not Specified'}</p>
                 </div>
                 <div>
                   <span className="font-bold text-slate-900 block mb-1">Expected Salary:</span>
-                  <p>₹{selectedCandidateModal.expectedSalaryMin || 10000} - ₹{selectedCandidateModal.expectedSalaryMax || 12000}/mo</p>
+                  <p>
+                    {selectedCandidateModal.expectedSalaryMin || selectedCandidateModal.expectedSalaryMax
+                      ? `${selectedCandidateModal.expectedSalaryMin ? `₹${selectedCandidateModal.expectedSalaryMin.toLocaleString('en-IN')}` : 'Not specified'} - ${selectedCandidateModal.expectedSalaryMax ? `₹${selectedCandidateModal.expectedSalaryMax.toLocaleString('en-IN')}` : 'Open'}/mo`
+                      : 'Not Disclosed'}
+                  </p>
                 </div>
               </div>
 
@@ -1373,23 +1392,25 @@ export default function Applicants() {
                       </span>
                     ))
                   ) : (
-                    ['Customer Support', 'Tele Calling', 'Client Communication', 'MS Excel'].map((s, idx) => (
-                      <span key={idx} className="px-2.5 py-1 rounded-lg bg-slate-100 font-medium text-slate-700">
-                        {s}
-                      </span>
-                    ))
+                    <span className="text-slate-400 italic">No skills listed on profile</span>
                   )}
                 </div>
               </div>
             </div>
 
             <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-              <a
-                href={`tel:${selectedCandidateModal.phone || '+919876543210'}`}
-                className="px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-xl flex items-center gap-2"
-              >
-                <Phone className="w-3.5 h-3.5" /> Call Candidate
-              </a>
+              {selectedCandidateModal.phone ? (
+                <a
+                  href={`tel:${selectedCandidateModal.phone}`}
+                  className="px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-xl flex items-center gap-2"
+                >
+                  <Phone className="w-3.5 h-3.5" /> Call Candidate
+                </a>
+              ) : (
+                <span className="px-4 py-2 bg-slate-100 text-slate-500 font-semibold text-xs rounded-xl flex items-center gap-2">
+                  <Phone className="w-3.5 h-3.5" /> No Phone Listed
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => setSelectedCandidateModal(null)}
@@ -1417,7 +1438,7 @@ export default function Applicants() {
             <div>
               <h3 className="text-base font-bold text-slate-900">Send System SMS</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                To: {smsModalCandidate.firstName} {smsModalCandidate.lastName} (+91 {smsModalCandidate.phone || '9876543210'})
+                To: {smsModalCandidate.firstName} {smsModalCandidate.lastName} ({smsModalCandidate.phone ? formatDisplayPhone(smsModalCandidate.phone) : 'No phone on file'})
               </p>
             </div>
 

@@ -114,7 +114,7 @@ export default function EmployerDashboard() {
             </div>
             <div className="min-w-0">
               <span className="text-xl sm:text-2xl font-black text-slate-900 block leading-tight">
-                {stats.totalCandidates || 16}
+                {stats.totalCandidates ?? 0}
               </span>
               <p className="text-xs text-slate-500 font-medium mt-0.5 truncate">Search Resumes</p>
               <span className="text-[10px] text-indigo-600 font-semibold">Candidate Pool</span>
@@ -143,7 +143,11 @@ export default function EmployerDashboard() {
             </div>
             <div className="min-w-0">
               <span className="text-xl sm:text-2xl font-black text-slate-900 block leading-tight">
-                {sub?.limits?.resumeSearches === -1 || sub?.limits?.resumeDownloads === -1 ? '∞' : (sub?.limits?.resumeSearches || 15) - (sub?.usage?.resumeSearches || 0)}
+                {sub?.limits?.resumeSearches === -1 || sub?.limits?.resumeDownloads === -1
+                  ? '∞'
+                  : sub
+                  ? Math.max(0, (sub.limits?.resumeSearches ?? 0) - (sub.usage?.resumeSearches ?? 0))
+                  : 0}
               </span>
               <p className="text-xs text-slate-500 font-medium mt-0.5 truncate">Search Credits</p>
               <span className="text-[10px] text-purple-600 font-semibold">Remaining</span>

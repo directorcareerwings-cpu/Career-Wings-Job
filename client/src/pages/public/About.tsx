@@ -78,8 +78,8 @@ export default function About() {
 
             <ul className="space-y-3">
               {[
-                'Over 15,000+ candidates registered on our portal',
-                '500+ verified partner employers and recruiters',
+                'Verified candidates registered across Northeast India',
+                'Verified partner employers and regional recruiters',
                 'Comprehensive database search with advanced AI filters',
                 'Dedicated local office in Guwahati for personalized guidance',
               ].map((item, idx) => (

@@ -1174,13 +1174,17 @@ export const searchCandidates = async (req: AuthenticatedRequest, res: Response,
       }
     }
 
+    const andClauses: any[] = [];
+
     if (q) {
-      where.OR = [
-        { firstName: { contains: q as string } },
-        { lastName: { contains: q as string } },
-        { headline: { contains: q as string } },
-        { summary: { contains: q as string } },
-      ];
+      andClauses.push({
+        OR: [
+          { firstName: { contains: q as string } },
+          { lastName: { contains: q as string } },
+          { headline: { contains: q as string } },
+          { summary: { contains: q as string } },
+        ],
+      });
     }
 
     if (skills) {
@@ -1203,26 +1207,29 @@ export const searchCandidates = async (req: AuthenticatedRequest, res: Response,
 
     const locSearch = (city || location) as string;
     if (locSearch) {
-      where.OR = [
-        ...(where.OR as any[] || []),
-        { currentLocation: { contains: locSearch } },
-        { city: { contains: locSearch } },
-      ];
+      andClauses.push({
+        OR: [
+          { currentLocation: { contains: locSearch } },
+          { city: { contains: locSearch } },
+        ],
+      });
     }
 
     if (district && district !== 'All Districts of India') {
-      where.OR = [
-        ...(where.OR as any[] || []),
-        { currentLocation: { contains: district as string } },
-      ];
+      andClauses.push({
+        OR: [
+          { currentLocation: { contains: district as string } },
+        ],
+      });
     }
 
     if (state && state !== 'All States of India') {
-      where.OR = [
-        ...(where.OR as any[] || []),
-        { state: { contains: state as string } },
-        { currentLocation: { contains: state as string } },
-      ];
+      andClauses.push({
+        OR: [
+          { state: { contains: state as string } },
+          { currentLocation: { contains: state as string } },
+        ],
+      });
     }
 
     if (gender && gender !== 'Any gender') {
@@ -1230,11 +1237,16 @@ export const searchCandidates = async (req: AuthenticatedRequest, res: Response,
     }
 
     if (jobRole) {
-      where.OR = [
-        ...(where.OR as any[] || []),
-        { headline: { contains: jobRole as string } },
-        { currentRole: { contains: jobRole as string } },
-      ];
+      andClauses.push({
+        OR: [
+          { headline: { contains: jobRole as string } },
+          { currentRole: { contains: jobRole as string } },
+        ],
+      });
+    }
+
+    if (andClauses.length > 0) {
+      where.AND = andClauses;
     }
 
     if (String(hasResume) === 'true') {
@@ -1934,7 +1946,6 @@ export const getAnalytics = async (req: AuthenticatedRequest, res: Response, nex
         where: { employerId: employer.id, deletedAt: null },
         include: { _count: { select: { applications: true } } },
         orderBy: { applicationCount: 'desc' },
-        take: 10,
       }),
       prisma.application.findMany({
         where: { job: { employerId: employer.id } },
@@ -2031,7 +2042,7 @@ export const getEmployerDashboard = async (req: AuthenticatedRequest, res: Respo
         orderBy: { appliedAt: 'desc' },
         take: 10,
       }),
-      prisma.candidate.count(),
+      prisma.candidate.count({ where: { deletedAt: null, resumeVisibility: { in: ['PUBLIC', 'EMPLOYERS_ONLY'] } } }),
       prisma.application.count({ where: { job: { employerId: employer.id, deletedAt: null }, deletedAt: null } }),
     ]);
 

@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import slugify from 'slugify';
 import { prisma, isMysqlConfigured, getPersistentUploadsDir } from '../lib/prisma';
 import { sendSuccess } from '../lib/response';
+import { invalidateCache } from '../lib/memoryCache';
 import { AppError } from '../lib/errors';
 import {
   AIImportService,
@@ -613,6 +614,7 @@ async function runBatchImport(
   });
 
   console.log(`✅ AI Import Job #${jobId} completed! Success: ${successCount}, Updated: ${updatedCount}, Skipped: ${skippedCount}, Failed: ${failedCount}`);
+  invalidateCache('public_stats');
 }
 
 // GET /api/admin/smart-import/job/:id

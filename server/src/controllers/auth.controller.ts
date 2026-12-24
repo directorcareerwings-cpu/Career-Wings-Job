@@ -21,6 +21,7 @@ import {
   sendPasswordChangedEmail,
 } from '../services/email.service';
 import { createOtpRecord, verifyOtp } from '../services/otp.service';
+import { invalidateCache } from '../lib/memoryCache';
 import { AuthenticatedRequest } from '../middleware/auth';
 
 // Validation rules
@@ -135,6 +136,12 @@ export const register = async (req: Request, res: Response, next: NextFunction):
 
       return newUser;
     });
+
+    invalidateCache('public_stats');
+    if (role === 'EMPLOYER') {
+      invalidateCache('public_companies');
+      invalidateCache('public_top_companies');
+    }
 
     const accessToken = generateAccessToken(user.id, user.role, user.email);
     const refreshToken = await generateRefreshToken(user.id);

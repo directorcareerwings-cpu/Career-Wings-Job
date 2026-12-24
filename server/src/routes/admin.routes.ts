@@ -205,6 +205,7 @@ router.post('/candidates/bulk-delete', async (req: Request, res: Response, next:
       throw new AppError('candidateIds array is required', 400);
     }
     const count = await deleteCandidatesInternal(candidateIds);
+    invalidateCache('public_stats');
     sendSuccess(res, { count }, `${count} candidate(s) deleted successfully`);
   } catch (error) { next(error); }
 });
@@ -215,6 +216,7 @@ router.delete('/candidates/:id', async (req: Request, res: Response, next: NextF
     const { id } = req.params;
     const count = await deleteCandidatesInternal([id]);
     if (count === 0) throw new AppError('Candidate not found', 404);
+    invalidateCache('public_stats');
     sendSuccess(res, null, 'Candidate and account deleted successfully');
   } catch (error) { next(error); }
 });
@@ -323,6 +325,9 @@ router.post('/employers', async (req: Request, res: Response, next: NextFunction
       return newEmployer;
     });
 
+    invalidateCache('public_stats');
+    invalidateCache('public_companies');
+    invalidateCache('public_top_companies');
     sendSuccess(res, result, 'Employer created successfully', 201);
   } catch (error) { next(error); }
 });
@@ -594,6 +599,10 @@ router.post('/companies', async (req: Request, res: Response, next: NextFunction
       },
     });
 
+    invalidateCache('public_companies');
+    invalidateCache('public_top_companies');
+    invalidateCache('public_stats');
+    invalidateCache('seo_html:');
     sendSuccess(res, company, 'Company created successfully', 201);
   } catch (error) { next(error); }
 });

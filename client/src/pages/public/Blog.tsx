@@ -457,7 +457,7 @@ export default function Blog() {
                 Ready to put these tips into practice?
               </h3>
               <p className="text-slate-300 text-sm sm:text-base max-w-xl">
-                Explore 15,000+ verified job vacancies in Guwahati, Assam, Meghalaya, and across Northeast India with zero placement charges.
+                Explore verified job vacancies in Guwahati, Assam, Meghalaya, and across Northeast India with zero placement charges.
               </p>
             </div>
 

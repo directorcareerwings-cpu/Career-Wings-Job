@@ -193,10 +193,10 @@ app.use('/api', (req, res, next) => {
         req.path.startsWith('/stats') ||
         req.path.startsWith('/blog'));
     if (isSlowCatalog) {
-        res.setHeader('Cache-Control', 'public, max-age=120, stale-while-revalidate=300');
+        res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=30');
     }
     else if (isPublicFeed) {
-        res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+        res.setHeader('Cache-Control', 'public, max-age=10, stale-while-revalidate=20');
     }
     else {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
