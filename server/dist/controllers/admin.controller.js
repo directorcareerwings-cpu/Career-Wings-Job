@@ -331,9 +331,18 @@ const getAdminJobs = async (req, res, next) => {
 exports.getAdminJobs = getAdminJobs;
 const approveJob = async (req, res, next) => {
     try {
+        const existingJob = await prisma_1.prisma.job.findUnique({
+            where: { id: req.params.id },
+            select: { isFeatured: true },
+        });
+        if (!existingJob)
+            throw new errors_1.AppError('Job not found', 404);
         const job = await prisma_1.prisma.job.update({
             where: { id: req.params.id },
-            data: { status: 'PUBLISHED', publishedAt: new Date() },
+            data: {
+                status: existingJob.isFeatured ? 'FEATURED' : 'PUBLISHED',
+                publishedAt: new Date(),
+            },
             include: { employer: { include: { user: true } }, company: true },
         });
         // Notify employer
@@ -350,8 +359,8 @@ const approveJob = async (req, res, next) => {
         if (job.employer?.user?.email) {
             (0, email_service_1.sendJobApprovedEmail)(job.employer.user.email, `${job.employer.firstName} ${job.employer.lastName}`, job.title, job.company?.name || 'Your Company', job.slug, job.employer.userId).catch(console.error);
         }
-        // Hook into SEO Catalog & Indexing Queue
-        (0, seo_service_1.onJobPublished)(job.id);
+        // Hook into SEO Catalog & Indexing Queue before returning so Admin SEO reflects immediately
+        await (0, seo_service_1.onJobPublished)(job.id);
         (0, response_1.sendSuccess)(res, null, 'Job approved and published');
     }
     catch (error) {
@@ -381,7 +390,7 @@ const rejectJob = async (req, res, next) => {
             (0, email_service_1.sendJobRejectedEmail)(job.employer.user.email, `${job.employer.firstName} ${job.employer.lastName}`, job.title, job.company?.name || 'Your Company', reason, job.employer.userId).catch(console.error);
         }
         // Mark job non-indexable and remove from XML sitemap
-        (0, seo_service_1.onJobRemovedOrExpired)(job.id).catch(() => { });
+        await (0, seo_service_1.onJobRemovedOrExpired)(job.id).catch(() => { });
         (0, response_1.sendSuccess)(res, null, 'Job rejected');
     }
     catch (error) {
@@ -398,7 +407,7 @@ const toggleFeatureJob = async (req, res, next) => {
             where: { id: req.params.id },
             data: { isFeatured: !job.isFeatured, status: !job.isFeatured ? 'FEATURED' : 'PUBLISHED' },
         });
-        (0, seo_service_1.onJobPublished)(job.id).catch(() => { });
+        await (0, seo_service_1.onJobPublished)(job.id).catch(() => { });
         (0, response_1.sendSuccess)(res, null, `Job ${job.isFeatured ? 'unfeatured' : 'featured'}`);
     }
     catch (error) {

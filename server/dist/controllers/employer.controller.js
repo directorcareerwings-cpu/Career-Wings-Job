@@ -399,7 +399,7 @@ const postJob = async (req, res, next) => {
         }
         // If auto-approved, trigger SEO indexing hook immediately
         if (job.status === 'PUBLISHED' || job.status === 'FEATURED') {
-            (0, seo_service_1.onJobPublished)(job.id).catch(console.error);
+            await (0, seo_service_1.onJobPublished)(job.id).catch(console.error);
         }
         (0, response_1.sendSuccess)(res, job, status === 'PUBLISHED' ? 'Job posted successfully!' : 'Job submitted for Admin review and approval.', 201);
     }
@@ -499,10 +499,10 @@ const updateJob = async (req, res, next) => {
             await (0, subscription_service_1.syncFeaturedJobSlot)(req.user.id, job.id, 'RELEASE').catch(console.error);
         }
         if (newStatus === 'PUBLISHED' || newStatus === 'FEATURED') {
-            (0, seo_service_1.onJobPublished)(updated.id).catch(console.error);
+            await (0, seo_service_1.onJobPublished)(updated.id).catch(console.error);
         }
         else if (isLive && needsApproval) {
-            (0, seo_service_1.onJobRemovedOrExpired)(updated.id).catch(console.error);
+            await (0, seo_service_1.onJobRemovedOrExpired)(updated.id).catch(console.error);
         }
         // If edited job went back to PENDING, notify admins
         if (needsApproval) {
@@ -539,7 +539,7 @@ const updateJobStatus = async (req, res, next) => {
             await (0, subscription_service_1.syncFeaturedJobSlot)(req.user.id, req.params.id, 'RELEASE').catch(console.error);
         }
         if (result.count > 0) {
-            (0, seo_service_1.onJobRemovedOrExpired)(req.params.id).catch(console.error);
+            await (0, seo_service_1.onJobRemovedOrExpired)(req.params.id).catch(console.error);
         }
         (0, response_1.sendSuccess)(res, null, `Job ${status.toLowerCase()}`);
     }
@@ -559,7 +559,7 @@ const deleteJob = async (req, res, next) => {
         });
         if (result.count > 0) {
             await (0, subscription_service_1.syncFeaturedJobSlot)(req.user.id, req.params.id, 'RELEASE').catch(console.error);
-            (0, seo_service_1.onJobRemovedOrExpired)(req.params.id).catch(console.error);
+            await (0, seo_service_1.onJobRemovedOrExpired)(req.params.id).catch(console.error);
         }
         (0, response_1.sendSuccess)(res, null, 'Job deleted');
     }

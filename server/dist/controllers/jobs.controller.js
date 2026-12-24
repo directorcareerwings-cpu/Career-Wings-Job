@@ -137,8 +137,13 @@ const getJobDetail = async (req, res, next) => {
         if (!job || job.deletedAt || (job.status !== 'PUBLISHED' && job.status !== 'FEATURED')) {
             throw new errors_1.AppError('Job not found', 404);
         }
-        // Increment view count (best effort)
-        prisma_1.prisma.job.update({ where: { slug }, data: { viewCount: { increment: 1 } } }).catch(console.error);
+        // Increment view count (best effort) without bumping updatedAt
+        prisma_1.prisma.job
+            .update({
+            where: { slug },
+            data: { viewCount: { increment: 1 }, updatedAt: job.updatedAt },
+        })
+            .catch(console.error);
         (0, response_1.sendSuccess)(res, job);
     }
     catch (error) {

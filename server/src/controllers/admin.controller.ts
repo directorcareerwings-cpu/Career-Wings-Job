@@ -342,9 +342,18 @@ export const getAdminJobs = async (req: AuthenticatedRequest, res: Response, nex
 
 export const approveJob = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
+    const existingJob = await prisma.job.findUnique({
+      where: { id: req.params.id },
+      select: { isFeatured: true },
+    });
+    if (!existingJob) throw new AppError('Job not found', 404);
+
     const job = await prisma.job.update({
       where: { id: req.params.id },
-      data: { status: 'PUBLISHED', publishedAt: new Date() },
+      data: {
+        status: existingJob.isFeatured ? 'FEATURED' : 'PUBLISHED',
+        publishedAt: new Date(),
+      },
       include: { employer: { include: { user: true } }, company: true },
     });
 
@@ -371,8 +380,8 @@ export const approveJob = async (req: AuthenticatedRequest, res: Response, next:
       ).catch(console.error);
     }
 
-    // Hook into SEO Catalog & Indexing Queue
-    onJobPublished(job.id);
+    // Hook into SEO Catalog & Indexing Queue before returning so Admin SEO reflects immediately
+    await onJobPublished(job.id);
 
     sendSuccess(res, null, 'Job approved and published');
   } catch (error) { next(error); }
@@ -410,7 +419,7 @@ export const rejectJob = async (req: AuthenticatedRequest, res: Response, next: 
     }
 
     // Mark job non-indexable and remove from XML sitemap
-    onJobRemovedOrExpired(job.id).catch(() => {});
+    await onJobRemovedOrExpired(job.id).catch(() => {});
 
     sendSuccess(res, null, 'Job rejected');
   } catch (error) { next(error); }
@@ -424,7 +433,7 @@ export const toggleFeatureJob = async (req: AuthenticatedRequest, res: Response,
       where: { id: req.params.id },
       data: { isFeatured: !job.isFeatured, status: !job.isFeatured ? 'FEATURED' : 'PUBLISHED' },
     });
-    onJobPublished(job.id).catch(() => {});
+    await onJobPublished(job.id).catch(() => {});
     sendSuccess(res, null, `Job ${job.isFeatured ? 'unfeatured' : 'featured'}`);
   } catch (error) { next(error); }
 };

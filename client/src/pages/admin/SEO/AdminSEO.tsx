@@ -157,12 +157,12 @@ export default function AdminSEO() {
   }
 
   // Fetch Job Schemas
-  const fetchJobSchemas = async () => {
+  const fetchJobSchemas = async (searchOverride?: string) => {
     try {
       setLoadingSchemas(true)
       const params: any = {}
-      if (schemaSearch.trim()) params.search = schemaSearch.trim()
-      if (schemaStatusFilter !== 'ALL') params.status = schemaStatusFilter
+      const term = (searchOverride !== undefined ? searchOverride : schemaSearch).trim()
+      if (term) params.search = term
       const res = await seoAPI.getJobSchemas(params)
       setSchemaJobs(res.data.data || [])
     } catch (err) {
@@ -172,6 +172,11 @@ export default function AdminSEO() {
       setLoadingSchemas(false)
     }
   }
+
+  const filteredSchemaJobs =
+    schemaStatusFilter === 'ALL'
+      ? schemaJobs
+      : schemaJobs.filter((j) => (j.validation?.status || 'VALID') === schemaStatusFilter)
 
   // Regenerate Job Schema
   const handleRegenerateJobSchema = async (jobId: string) => {
@@ -296,6 +301,7 @@ export default function AdminSEO() {
       await seoAPI.syncPages()
       toast.success('All public pages scanned and catalog synchronized!')
       fetchDashboard()
+      fetchJobSchemas()
       if (activeTab === 'pages') fetchPages(1)
     } catch (err) {
       console.error('Sync failed:', err)
@@ -1293,7 +1299,7 @@ export default function AdminSEO() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={fetchJobSchemas}
+                    onClick={() => fetchJobSchemas()}
                     disabled={loadingSchemas}
                     className="text-xs font-semibold gap-1.5"
                   >
@@ -1305,7 +1311,13 @@ export default function AdminSEO() {
 
               {/* Status Metric Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-100 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setSchemaStatusFilter(schemaStatusFilter === 'VALID' ? 'ALL' : 'VALID')}
+                  className={`p-4 rounded-xl bg-emerald-50/60 border text-left flex items-center justify-between transition ${
+                    schemaStatusFilter === 'VALID' ? 'border-emerald-400 ring-2 ring-emerald-200' : 'border-emerald-100 hover:border-emerald-300'
+                  }`}
+                >
                   <div>
                     <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
                       🟢 Valid Schemas
@@ -1316,9 +1328,15 @@ export default function AdminSEO() {
                     <span className="text-[10px] text-emerald-700">100% Google ready</span>
                   </div>
                   <CheckCircle2 className="w-6 h-6 text-emerald-600/60" />
-                </div>
+                </button>
 
-                <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-100 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setSchemaStatusFilter(schemaStatusFilter === 'WARNING' ? 'ALL' : 'WARNING')}
+                  className={`p-4 rounded-xl bg-amber-50/60 border text-left flex items-center justify-between transition ${
+                    schemaStatusFilter === 'WARNING' ? 'border-amber-400 ring-2 ring-amber-200' : 'border-amber-100 hover:border-amber-300'
+                  }`}
+                >
                   <div>
                     <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
                       🟡 With Warnings
@@ -1329,9 +1347,15 @@ export default function AdminSEO() {
                     <span className="text-[10px] text-amber-700">Optional fields omitted</span>
                   </div>
                   <AlertTriangle className="w-6 h-6 text-amber-600/60" />
-                </div>
+                </button>
 
-                <div className="p-4 rounded-xl bg-rose-50/60 border border-rose-100 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setSchemaStatusFilter(schemaStatusFilter === 'INVALID' ? 'ALL' : 'INVALID')}
+                  className={`p-4 rounded-xl bg-rose-50/60 border text-left flex items-center justify-between transition ${
+                    schemaStatusFilter === 'INVALID' ? 'border-rose-400 ring-2 ring-rose-200' : 'border-rose-100 hover:border-rose-300'
+                  }`}
+                >
                   <div>
                     <span className="text-[11px] font-bold uppercase tracking-wider text-rose-800">
                       🔴 Critical Errors
@@ -1342,9 +1366,15 @@ export default function AdminSEO() {
                     <span className="text-[10px] text-rose-700">Missing required data</span>
                   </div>
                   <XCircle className="w-6 h-6 text-rose-600/60" />
-                </div>
+                </button>
 
-                <div className="p-4 rounded-xl bg-slate-100/70 border border-slate-200 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setSchemaStatusFilter(schemaStatusFilter === 'EXPIRED' ? 'ALL' : 'EXPIRED')}
+                  className={`p-4 rounded-xl bg-slate-100/70 border text-left flex items-center justify-between transition ${
+                    schemaStatusFilter === 'EXPIRED' ? 'border-slate-400 ring-2 ring-slate-200' : 'border-slate-200 hover:border-slate-300'
+                  }`}
+                >
                   <div>
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
                       ⚪ Expired / Closed
@@ -1355,7 +1385,7 @@ export default function AdminSEO() {
                     <span className="text-[10px] text-slate-500">Excluded from Google</span>
                   </div>
                   <Clock className="w-6 h-6 text-slate-400" />
-                </div>
+                </button>
               </div>
 
               {/* Filter & Search Bar */}
@@ -1366,7 +1396,11 @@ export default function AdminSEO() {
                     type="text"
                     placeholder="Search by job title, company name, or ID..."
                     value={schemaSearch}
-                    onChange={(e) => setSchemaSearch(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setSchemaSearch(val)
+                      if (!val.trim()) fetchJobSchemas('')
+                    }}
                     onKeyDown={(e) => e.key === 'Enter' && fetchJobSchemas()}
                     className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none"
                   />
@@ -1375,10 +1409,7 @@ export default function AdminSEO() {
                 <div className="flex items-center gap-2">
                   <select
                     value={schemaStatusFilter}
-                    onChange={(e) => {
-                      setSchemaStatusFilter(e.target.value)
-                      setTimeout(() => fetchJobSchemas(), 0)
-                    }}
+                    onChange={(e) => setSchemaStatusFilter(e.target.value)}
                     className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
                   >
                     <option value="ALL">All Validation States</option>
@@ -1388,7 +1419,7 @@ export default function AdminSEO() {
                     <option value="EXPIRED">⚪ Expired Only</option>
                   </select>
 
-                  <Button size="sm" onClick={fetchJobSchemas} className="text-xs">
+                  <Button size="sm" onClick={() => fetchJobSchemas()} className="text-xs">
                     Apply Filter
                   </Button>
                 </div>
@@ -1418,26 +1449,55 @@ export default function AdminSEO() {
                           <span>Validating database JobPosting records...</span>
                         </td>
                       </tr>
-                    ) : schemaJobs.length === 0 ? (
+                    ) : filteredSchemaJobs.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="p-12 text-center text-slate-400">
                           No job schemas found matching filter.
                         </td>
                       </tr>
                     ) : (
-                      schemaJobs.map((j) => {
+                      filteredSchemaJobs.map((j) => {
                         const status = j.validation?.status || 'VALID'
+                        const jobPubStatus = j.status || 'PUBLISHED'
                         return (
                           <tr key={j.id} className="hover:bg-slate-50/60 transition group">
                             {/* Title & Employer */}
                             <td className="py-3 px-4">
-                              <div className="font-bold text-slate-900 group-hover:text-primary-700 transition">
-                                {j.title}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-bold text-slate-900 group-hover:text-primary-700 transition">
+                                  {j.title}
+                                </span>
+                                {jobPubStatus === 'PENDING' && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                                    Pending Approval
+                                  </span>
+                                )}
+                                {jobPubStatus === 'DRAFT' && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                                    Draft
+                                  </span>
+                                )}
+                                {jobPubStatus === 'REJECTED' && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-700 border border-rose-200">
+                                    Rejected
+                                  </span>
+                                )}
+                                {jobPubStatus === 'FEATURED' && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    Featured
+                                  </span>
+                                )}
                               </div>
-                              <div className="flex items-center gap-2 mt-0.5 text-slate-500 text-[11px]">
+                              <div className="flex flex-wrap items-center gap-2 mt-0.5 text-slate-500 text-[11px]">
                                 <span>{j.company}</span>
                                 <span className="text-slate-300">•</span>
                                 <span className="font-mono text-[10px] text-slate-400">ID: {j.id.slice(0, 10)}...</span>
+                                {j.datePosted && (
+                                  <>
+                                    <span className="text-slate-300">•</span>
+                                    <span className="text-[10px] text-slate-400">Posted: {j.datePosted}</span>
+                                  </>
+                                )}
                               </div>
                             </td>
 

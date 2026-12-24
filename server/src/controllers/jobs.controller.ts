@@ -139,8 +139,13 @@ export const getJobDetail = async (req: Request, res: Response, next: NextFuncti
       throw new AppError('Job not found', 404);
     }
 
-    // Increment view count (best effort)
-    prisma.job.update({ where: { slug }, data: { viewCount: { increment: 1 } } }).catch(console.error);
+    // Increment view count (best effort) without bumping updatedAt
+    prisma.job
+      .update({
+        where: { slug },
+        data: { viewCount: { increment: 1 }, updatedAt: job.updatedAt },
+      })
+      .catch(console.error);
 
     sendSuccess(res, job);
   } catch (error) { next(error); }

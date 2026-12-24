@@ -657,7 +657,7 @@ router.delete('/jobs/:id', async (req, res, next) => {
     try {
         await prisma_1.prisma.job.update({ where: { id: req.params.id }, data: { deletedAt: new Date(), status: 'CLOSED' } });
         const { onJobRemovedOrExpired } = await Promise.resolve().then(() => __importStar(require('../services/seo.service')));
-        onJobRemovedOrExpired(req.params.id).catch(() => { });
+        await onJobRemovedOrExpired(req.params.id).catch(() => { });
         (0, response_1.sendSuccess)(res, null, 'Job deleted');
     }
     catch (error) {

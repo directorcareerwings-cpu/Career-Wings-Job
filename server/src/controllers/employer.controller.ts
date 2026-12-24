@@ -429,7 +429,7 @@ export const postJob = async (req: AuthenticatedRequest, res: Response, next: Ne
 
     // If auto-approved, trigger SEO indexing hook immediately
     if (job.status === 'PUBLISHED' || job.status === 'FEATURED') {
-      onJobPublished(job.id).catch(console.error);
+      await onJobPublished(job.id).catch(console.error);
     }
 
     sendSuccess(res, job, status === 'PUBLISHED' ? 'Job posted successfully!' : 'Job submitted for Admin review and approval.', 201);
@@ -532,9 +532,9 @@ export const updateJob = async (req: AuthenticatedRequest, res: Response, next: 
     }
 
     if (newStatus === 'PUBLISHED' || newStatus === 'FEATURED') {
-      onJobPublished(updated.id).catch(console.error);
+      await onJobPublished(updated.id).catch(console.error);
     } else if (isLive && needsApproval) {
-      onJobRemovedOrExpired(updated.id).catch(console.error);
+      await onJobRemovedOrExpired(updated.id).catch(console.error);
     }
 
     // If edited job went back to PENDING, notify admins
@@ -581,7 +581,7 @@ export const updateJobStatus = async (req: AuthenticatedRequest, res: Response, 
       await syncFeaturedJobSlot(req.user!.id, req.params.id, 'RELEASE').catch(console.error);
     }
     if (result.count > 0) {
-      onJobRemovedOrExpired(req.params.id).catch(console.error);
+      await onJobRemovedOrExpired(req.params.id).catch(console.error);
     }
     sendSuccess(res, null, `Job ${status.toLowerCase()}`);
   } catch (error) { next(error); }
@@ -597,7 +597,7 @@ export const deleteJob = async (req: AuthenticatedRequest, res: Response, next: 
     });
     if (result.count > 0) {
       await syncFeaturedJobSlot(req.user!.id, req.params.id, 'RELEASE').catch(console.error);
-      onJobRemovedOrExpired(req.params.id).catch(console.error);
+      await onJobRemovedOrExpired(req.params.id).catch(console.error);
     }
     sendSuccess(res, null, 'Job deleted');
   } catch (error) { next(error); }

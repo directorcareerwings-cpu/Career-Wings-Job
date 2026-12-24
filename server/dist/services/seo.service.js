@@ -1459,19 +1459,34 @@ const getAllJobSchemasValidation = async (params) => {
     const settings = await (0, exports.getOrCreateSeoGlobalSettings)();
     const siteUrl = settings.siteUrl.replace(/\/$/, '');
     const where = { deletedAt: null };
-    if (params.search) {
+    const searchTerm = params.search?.trim();
+    if (searchTerm) {
         where.OR = [
-            { title: { contains: params.search } },
-            { slug: { contains: params.search } },
+            { id: { contains: searchTerm } },
+            { title: { contains: searchTerm } },
+            { slug: { contains: searchTerm } },
+            { city: { contains: searchTerm } },
+            { locationText: { contains: searchTerm } },
+            { company: { is: { name: { contains: searchTerm } } } },
         ];
     }
-    if (params.status && params.status !== 'ALL') {
-        where.status = params.status;
+    const VALIDATION_STATES = new Set(['VALID', 'WARNING', 'INVALID', 'EXPIRED']);
+    const requestedStatus = params.status?.trim().toUpperCase();
+    if (requestedStatus && requestedStatus !== 'ALL' && !VALIDATION_STATES.has(requestedStatus)) {
+        where.status = requestedStatus;
     }
     const jobs = await prisma_1.prisma.job.findMany({
         where,
         include: { company: true, location: true, category: true },
-        orderBy: { updatedAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }],
+    });
+    // Sort by most recently posted or published so viewCount increments on older jobs never bury new jobs
+    jobs.sort((a, b) => {
+        const aTime = Math.max(a.publishedAt ? new Date(a.publishedAt).getTime() : 0, new Date(a.createdAt).getTime());
+        const bTime = Math.max(b.publishedAt ? new Date(b.publishedAt).getTime() : 0, new Date(b.createdAt).getTime());
+        if (bTime !== aTime)
+            return bTime - aTime;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
     const items = jobs.map((job) => {
         const jobUrl = `/jobs/${job.slug}`;
@@ -1509,9 +1524,14 @@ const getAllJobSchemasValidation = async (params) => {
             schema,
             breadcrumbs,
             validation,
+            createdAt: job.createdAt,
+            publishedAt: job.publishedAt,
             updatedAt: job.updatedAt,
         };
     });
+    if (requestedStatus && VALIDATION_STATES.has(requestedStatus)) {
+        return items.filter((item) => item.validation?.status === requestedStatus);
+    }
     return items;
 };
 exports.getAllJobSchemasValidation = getAllJobSchemasValidation;
