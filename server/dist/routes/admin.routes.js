@@ -102,6 +102,11 @@ async function deleteCandidatesInternal(candidateIds) {
         return 0;
     const validCandidateIds = candidates.map((c) => c.id);
     const userIds = candidates.map((c) => c.userId).filter(Boolean);
+    const affectedApplications = await prisma_1.prisma.application.findMany({
+        where: { candidateId: { in: validCandidateIds }, deletedAt: null },
+        select: { jobId: true },
+    });
+    const affectedJobIds = Array.from(new Set(affectedApplications.map((a) => a.jobId)));
     await prisma_1.prisma.$transaction(async (tx) => {
         // 1. Delete Candidate relational records
         await tx.candidateSkill.deleteMany({ where: { candidateId: { in: validCandidateIds } } });
@@ -110,6 +115,10 @@ async function deleteCandidatesInternal(candidateIds) {
         await tx.education.deleteMany({ where: { candidateId: { in: validCandidateIds } } });
         await tx.experience.deleteMany({ where: { candidateId: { in: validCandidateIds } } });
         await tx.application.deleteMany({ where: { candidateId: { in: validCandidateIds } } });
+        for (const jId of affectedJobIds) {
+            const remaining = await tx.application.count({ where: { jobId: jId, deletedAt: null } });
+            await tx.job.update({ where: { id: jId }, data: { applicationCount: remaining } }).catch(() => { });
+        }
         await tx.savedJob.deleteMany({ where: { candidateId: { in: validCandidateIds } } });
         await tx.jobAlert.deleteMany({ where: { candidateId: { in: validCandidateIds } } });
         await tx.savedCandidate.deleteMany({ where: { candidateId: { in: validCandidateIds } } });
@@ -329,6 +338,9 @@ router.put('/employers/:id', async (req, res, next) => {
             });
             return updatedEmp;
         });
+        (0, memoryCache_1.invalidateCache)('public_companies');
+        (0, memoryCache_1.invalidateCache)('public_top_companies');
+        (0, memoryCache_1.invalidateCache)('public_stats');
         (0, response_1.sendSuccess)(res, updated, 'Employer updated successfully');
     }
     catch (error) {
@@ -368,6 +380,8 @@ router.delete('/employers/:id', async (req, res, next) => {
             await tx.employer.delete({ where: { id } });
             await tx.user.delete({ where: { id: existing.userId } });
         });
+        const { invalidatePublicJobCaches } = await Promise.resolve().then(() => __importStar(require('../services/seo.service')));
+        invalidatePublicJobCaches();
         (0, response_1.sendSuccess)(res, null, 'Employer and account deleted successfully');
     }
     catch (error) {
@@ -409,7 +423,12 @@ router.get('/companies', async (req, res, next) => {
             prisma_1.prisma.company.findMany({
                 where,
                 include: {
-                    _count: { select: { jobs: true, employers: true } },
+                    _count: {
+                        select: {
+                            jobs: { where: { deletedAt: null } },
+                            employers: { where: { deletedAt: null } },
+                        },
+                    },
                 },
                 orderBy: { createdAt: 'desc' },
                 skip,
@@ -761,7 +780,11 @@ router.get('/applications', async (req, res, next) => {
         const limit = parseInt(req.query.limit || '20', 10);
         const skip = (page - 1) * limit;
         const { status } = req.query;
-        const where = status ? { status: String(status) } : {};
+        const where = {
+            deletedAt: null,
+            job: { deletedAt: null },
+            ...(status ? { status: String(status) } : {}),
+        };
         const [applications, total] = await Promise.all([
             prisma_1.prisma.application.findMany({
                 where,

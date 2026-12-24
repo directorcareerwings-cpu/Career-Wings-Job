@@ -142,7 +142,7 @@ const getCompanyActiveJobsWhere = (companyId) => ({
  */
 const attachCompanyJobCounts = async (companies) => {
     if (companies.length === 0)
-        return companies;
+        return [];
     const companyIds = companies.map((c) => c.id);
     const matchingJobs = await prisma_1.prisma.job.findMany({
         where: {
@@ -191,19 +191,35 @@ const getCompanies = async (req, res, next) => {
             where.name = { contains: String(q) };
         if (industry)
             where.industry = String(industry);
-        const [companies, total] = await Promise.all([
-            prisma_1.prisma.company.findMany({
+        let enrichedCompanies;
+        let total;
+        if (sort === 'jobs') {
+            const allCompanies = await prisma_1.prisma.company.findMany({
                 where,
                 select: PUBLIC_COMPANY_CARD_SELECT,
-                orderBy: sort === 'jobs'
-                    ? [{ isFeatured: 'desc' }, { jobs: { _count: 'desc' } }, { name: 'asc' }]
-                    : [{ isFeatured: 'desc' }, { name: 'asc' }],
-                skip,
-                take: limit,
-            }),
-            prisma_1.prisma.company.count({ where }),
-        ]);
-        const enrichedCompanies = await attachCompanyJobCounts(companies);
+                orderBy: [{ isFeatured: 'desc' }, { name: 'asc' }],
+            });
+            const counted = await attachCompanyJobCounts(allCompanies);
+            counted.sort((a, b) => b.totalJobs - a.totalJobs ||
+                (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0) ||
+                String(a.name || '').localeCompare(String(b.name || '')));
+            total = counted.length;
+            enrichedCompanies = counted.slice(skip, skip + limit);
+        }
+        else {
+            const [companies, count] = await Promise.all([
+                prisma_1.prisma.company.findMany({
+                    where,
+                    select: PUBLIC_COMPANY_CARD_SELECT,
+                    orderBy: [{ isFeatured: 'desc' }, { name: 'asc' }],
+                    skip,
+                    take: limit,
+                }),
+                prisma_1.prisma.company.count({ where }),
+            ]);
+            total = count;
+            enrichedCompanies = await attachCompanyJobCounts(companies);
+        }
         (0, memoryCache_1.setCached)(cacheKey, { companies: enrichedCompanies, total, page, limit }, 45);
         (0, response_1.sendPaginated)(res, enrichedCompanies, total, page, limit);
     }
@@ -314,17 +330,29 @@ const getCategoryBySlug = async (req, res, next) => {
     try {
         const category = await prisma_1.prisma.category.findUnique({
             where: { slug: req.params.slug },
-            include: {
-                jobs: {
-                    where: { status: { in: ['PUBLISHED', 'FEATURED'] }, deletedAt: null },
-                    include: { company: true, location: true },
-                    take: 20,
-                },
-            },
         });
         if (!category)
             throw new errors_1.AppError('Category not found', 404);
-        (0, response_1.sendSuccess)(res, category);
+        const jobWhere = {
+            categoryId: category.id,
+            status: { in: ['PUBLISHED', 'FEATURED'] },
+            deletedAt: null,
+        };
+        const [jobs, totalJobs] = await Promise.all([
+            prisma_1.prisma.job.findMany({
+                where: jobWhere,
+                include: { company: true, location: true },
+                orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
+                take: 100,
+            }),
+            prisma_1.prisma.job.count({ where: jobWhere }),
+        ]);
+        (0, response_1.sendSuccess)(res, {
+            ...category,
+            jobs,
+            totalJobs,
+            _count: { jobs: totalJobs },
+        });
     }
     catch (error) {
         next(error);

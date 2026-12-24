@@ -94,7 +94,7 @@ export default function EmployerLayout({ children }: { children: React.ReactNode
     return () => {
       window.removeEventListener('employer-counts-changed', fetchCounts)
     }
-  }, [])
+  }, [pathname])
 
   const handleLogout = async () => {
     await logout()

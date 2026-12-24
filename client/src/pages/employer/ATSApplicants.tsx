@@ -557,17 +557,23 @@ export default function ATSApplicants() {
                           )}
                           <span className="flex items-center gap-1 text-slate-700 font-medium">
                             <Briefcase className="w-3.5 h-3.5 text-slate-400" />
-                            {candidate.totalExperience || 0} yrs
+                            {typeof candidate.totalExperience === 'number'
+                              ? candidate.totalExperience === 0
+                                ? 'Fresher'
+                                : `${candidate.totalExperience} yrs`
+                              : 'Experience N/A'}
                           </span>
                           <span>•</span>
                           <span className="flex items-center gap-1 text-slate-700 font-medium">
                             <IndianRupee className="w-3.5 h-3.5 text-slate-400" />
-                            ₹{candidate.expectedSalaryMin ? candidate.expectedSalaryMin.toLocaleString('en-IN') : '—'} - ₹{candidate.expectedSalaryMax ? candidate.expectedSalaryMax.toLocaleString('en-IN') : '—'}/mo
+                            {candidate.expectedSalaryMin || candidate.expectedSalaryMax
+                              ? `${candidate.expectedSalaryMin ? `₹${candidate.expectedSalaryMin.toLocaleString('en-IN')}` : 'Not specified'} - ${candidate.expectedSalaryMax ? `₹${candidate.expectedSalaryMax.toLocaleString('en-IN')}` : 'Open'}/mo`
+                              : 'Salary Not Disclosed'}
                           </span>
                           <span>•</span>
                           <span className="flex items-center gap-1 text-slate-700 font-medium">
                             <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                            {candidate.currentLocation || 'Not specified'}
+                            {candidate.currentLocation || 'Location Not Specified'}
                           </span>
                         </div>
 
@@ -622,13 +628,20 @@ export default function ATSApplicants() {
                     {/* Left: Phone / WhatsApp / SMS */}
                     <div className="flex flex-wrap items-center gap-2">
                       {isPhoneRevealed ? (
-                        <a
-                          href={`tel:${candidate.phone || ''}`}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition"
-                        >
-                          <Phone className="w-3.5 h-3.5" />
-                          {formatDisplayPhone(candidate.phone)}
-                        </a>
+                        candidate.phone ? (
+                          <a
+                            href={`tel:${candidate.phone}`}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition"
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                            {formatDisplayPhone(candidate.phone)}
+                          </a>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 text-slate-500 font-semibold text-xs">
+                            <Phone className="w-3.5 h-3.5" />
+                            Phone Not Provided
+                          </span>
+                        )
                       ) : (
                         <button
                           type="button"
@@ -640,17 +653,19 @@ export default function ATSApplicants() {
                         </button>
                       )}
 
-                      <a
-                        href={`https://wa.me/91${(candidate.phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(
-                          `Hello ${candidate.firstName}, we reviewed your application for "${app.job?.title || 'Job'}" at Career Wings.`
-                        )}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-9 h-9 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 flex items-center justify-center transition"
-                        title="WhatsApp"
-                      >
-                        <MessageCircle className="w-4 h-4" />
-                      </a>
+                      {candidate.phone && (
+                        <a
+                          href={`https://wa.me/91${candidate.phone.replace(/\D/g, '')}?text=${encodeURIComponent(
+                            `Hello ${candidate.firstName}, we reviewed your application for "${app.job?.title || 'Job'}" at Career Wings.`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-9 h-9 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 flex items-center justify-center transition"
+                          title="WhatsApp"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </a>
+                      )}
 
                       <Link
                         to={`/employer/chat?candidateId=${candidate.id}&jobId=${app.jobId}`}

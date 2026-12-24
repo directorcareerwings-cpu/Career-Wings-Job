@@ -64,6 +64,9 @@ export default function CategoryJobs() {
           <h1 className="text-3xl font-extrabold tracking-tight">
             {category?.name || 'Category Jobs'}
           </h1>
+          <p className="text-slate-400 text-sm mt-1">
+            {((category as any)?.totalJobs ?? jobs.length)} verified job opening{((category as any)?.totalJobs ?? jobs.length) !== 1 ? 's' : ''} available
+          </p>
           {category?.description && (
             <p className="text-slate-400 text-sm mt-2 max-w-2xl">{category.description}</p>
           )}

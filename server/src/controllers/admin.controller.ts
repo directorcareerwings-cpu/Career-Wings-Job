@@ -234,15 +234,16 @@ export const verifyEmployer = async (req: AuthenticatedRequest, res: Response, n
       },
     });
 
-    // Also update company verification if employer is approved
+    // Update company verification if employer is approved and refresh public caches
     if (employer.companyId && explicitApproval) {
       await prisma.company.update({
         where: { id: employer.companyId },
         data: { isVerified: true },
       }).catch(() => null);
-      invalidateCache('public_companies');
-      invalidateCache('public_top_companies');
     }
+    invalidateCache('public_stats');
+    invalidateCache('public_companies');
+    invalidateCache('public_top_companies');
 
     // Send in-app notification to the employer user
     await prisma.notification.create({
@@ -270,6 +271,9 @@ export const toggleEmployerStatus = async (req: AuthenticatedRequest, res: Respo
     const employer = await prisma.employer.findUnique({ where: { id: req.params.id }, include: { user: true } });
     if (!employer) throw new AppError('Employer not found', 404);
     await prisma.user.update({ where: { id: employer.userId }, data: { isActive: !employer.user.isActive } });
+    invalidateCache('public_stats');
+    invalidateCache('public_companies');
+    invalidateCache('public_top_companies');
     sendSuccess(res, null, `Employer ${employer.user.isActive ? 'suspended' : 'activated'}`);
   } catch (error) { next(error); }
 };
@@ -314,7 +318,7 @@ export const getAdminJobs = async (req: AuthenticatedRequest, res: Response, nex
           location: { select: { id: true, city: true, state: true } },
           category: { select: { id: true, name: true } },
           jobSkills: { include: { skill: true } },
-          _count: { select: { applications: true } },
+          _count: { select: { applications: { where: { deletedAt: null } } } },
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -1053,6 +1057,9 @@ export const createCategory = async (req: Request, res: Response, next: NextFunc
     const slug = slugify(name, { lower: true, strict: true });
     const cat = await prisma.category.create({ data: { name, slug, icon, description, sortOrder: sortOrder || 0 } });
     invalidateCache('public_categories');
+    invalidateCache('public_stats');
+    invalidateCache('public_jobs');
+    invalidateCache('sitemap_xml:');
     sendSuccess(res, cat, 'Category created', 201);
   } catch (error) { next(error); }
 };
@@ -1061,6 +1068,10 @@ export const updateCategory = async (req: Request, res: Response, next: NextFunc
   try {
     const cat = await prisma.category.update({ where: { id: req.params.id }, data: req.body });
     invalidateCache('public_categories');
+    invalidateCache('public_stats');
+    invalidateCache('public_jobs');
+    invalidateCache('seo_html:');
+    invalidateCache('sitemap_xml:');
     sendSuccess(res, cat, 'Category updated');
   } catch (error) { next(error); }
 };
@@ -1069,6 +1080,9 @@ export const deleteCategory = async (req: Request, res: Response, next: NextFunc
   try {
     await prisma.category.delete({ where: { id: req.params.id } });
     invalidateCache('public_categories');
+    invalidateCache('public_stats');
+    invalidateCache('public_jobs');
+    invalidateCache('sitemap_xml:');
     sendSuccess(res, null, 'Category deleted');
   } catch (error) { next(error); }
 };
@@ -1086,6 +1100,9 @@ export const createLocation = async (req: Request, res: Response, next: NextFunc
     const slug = slugify(`${city}-${state}`, { lower: true, strict: true });
     const loc = await prisma.location.create({ data: { city, state, country: country || 'India', slug, isPopular: isPopular || false } });
     invalidateCache('public_locations');
+    invalidateCache('public_stats');
+    invalidateCache('public_jobs');
+    invalidateCache('sitemap_xml:');
     sendSuccess(res, loc, 'Location created', 201);
   } catch (error) { next(error); }
 };
@@ -1094,6 +1111,10 @@ export const updateLocation = async (req: Request, res: Response, next: NextFunc
   try {
     const loc = await prisma.location.update({ where: { id: req.params.id }, data: req.body });
     invalidateCache('public_locations');
+    invalidateCache('public_stats');
+    invalidateCache('public_jobs');
+    invalidateCache('seo_html:');
+    invalidateCache('sitemap_xml:');
     sendSuccess(res, loc, 'Location updated');
   } catch (error) { next(error); }
 };
@@ -1102,6 +1123,9 @@ export const deleteLocation = async (req: Request, res: Response, next: NextFunc
   try {
     await prisma.location.delete({ where: { id: req.params.id } });
     invalidateCache('public_locations');
+    invalidateCache('public_stats');
+    invalidateCache('public_jobs');
+    invalidateCache('sitemap_xml:');
     sendSuccess(res, null, 'Location deleted');
   } catch (error) { next(error); }
 };

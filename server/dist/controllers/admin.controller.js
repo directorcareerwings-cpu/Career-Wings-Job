@@ -223,15 +223,16 @@ const verifyEmployer = async (req, res, next) => {
                 company: true,
             },
         });
-        // Also update company verification if employer is approved
+        // Update company verification if employer is approved and refresh public caches
         if (employer.companyId && explicitApproval) {
             await prisma_1.prisma.company.update({
                 where: { id: employer.companyId },
                 data: { isVerified: true },
             }).catch(() => null);
-            (0, memoryCache_1.invalidateCache)('public_companies');
-            (0, memoryCache_1.invalidateCache)('public_top_companies');
         }
+        (0, memoryCache_1.invalidateCache)('public_stats');
+        (0, memoryCache_1.invalidateCache)('public_companies');
+        (0, memoryCache_1.invalidateCache)('public_top_companies');
         // Send in-app notification to the employer user
         await prisma_1.prisma.notification.create({
             data: {
@@ -257,6 +258,9 @@ const toggleEmployerStatus = async (req, res, next) => {
         if (!employer)
             throw new errors_1.AppError('Employer not found', 404);
         await prisma_1.prisma.user.update({ where: { id: employer.userId }, data: { isActive: !employer.user.isActive } });
+        (0, memoryCache_1.invalidateCache)('public_stats');
+        (0, memoryCache_1.invalidateCache)('public_companies');
+        (0, memoryCache_1.invalidateCache)('public_top_companies');
         (0, response_1.sendSuccess)(res, null, `Employer ${employer.user.isActive ? 'suspended' : 'activated'}`);
     }
     catch (error) {
@@ -302,7 +306,7 @@ const getAdminJobs = async (req, res, next) => {
                     location: { select: { id: true, city: true, state: true } },
                     category: { select: { id: true, name: true } },
                     jobSkills: { include: { skill: true } },
-                    _count: { select: { applications: true } },
+                    _count: { select: { applications: { where: { deletedAt: null } } } },
                 },
                 orderBy: { createdAt: 'desc' },
                 skip,
@@ -1034,6 +1038,9 @@ const createCategory = async (req, res, next) => {
         const slug = (0, slugify_1.default)(name, { lower: true, strict: true });
         const cat = await prisma_1.prisma.category.create({ data: { name, slug, icon, description, sortOrder: sortOrder || 0 } });
         (0, memoryCache_1.invalidateCache)('public_categories');
+        (0, memoryCache_1.invalidateCache)('public_stats');
+        (0, memoryCache_1.invalidateCache)('public_jobs');
+        (0, memoryCache_1.invalidateCache)('sitemap_xml:');
         (0, response_1.sendSuccess)(res, cat, 'Category created', 201);
     }
     catch (error) {
@@ -1045,6 +1052,10 @@ const updateCategory = async (req, res, next) => {
     try {
         const cat = await prisma_1.prisma.category.update({ where: { id: req.params.id }, data: req.body });
         (0, memoryCache_1.invalidateCache)('public_categories');
+        (0, memoryCache_1.invalidateCache)('public_stats');
+        (0, memoryCache_1.invalidateCache)('public_jobs');
+        (0, memoryCache_1.invalidateCache)('seo_html:');
+        (0, memoryCache_1.invalidateCache)('sitemap_xml:');
         (0, response_1.sendSuccess)(res, cat, 'Category updated');
     }
     catch (error) {
@@ -1056,6 +1067,9 @@ const deleteCategory = async (req, res, next) => {
     try {
         await prisma_1.prisma.category.delete({ where: { id: req.params.id } });
         (0, memoryCache_1.invalidateCache)('public_categories');
+        (0, memoryCache_1.invalidateCache)('public_stats');
+        (0, memoryCache_1.invalidateCache)('public_jobs');
+        (0, memoryCache_1.invalidateCache)('sitemap_xml:');
         (0, response_1.sendSuccess)(res, null, 'Category deleted');
     }
     catch (error) {
@@ -1079,6 +1093,9 @@ const createLocation = async (req, res, next) => {
         const slug = (0, slugify_1.default)(`${city}-${state}`, { lower: true, strict: true });
         const loc = await prisma_1.prisma.location.create({ data: { city, state, country: country || 'India', slug, isPopular: isPopular || false } });
         (0, memoryCache_1.invalidateCache)('public_locations');
+        (0, memoryCache_1.invalidateCache)('public_stats');
+        (0, memoryCache_1.invalidateCache)('public_jobs');
+        (0, memoryCache_1.invalidateCache)('sitemap_xml:');
         (0, response_1.sendSuccess)(res, loc, 'Location created', 201);
     }
     catch (error) {
@@ -1090,6 +1107,10 @@ const updateLocation = async (req, res, next) => {
     try {
         const loc = await prisma_1.prisma.location.update({ where: { id: req.params.id }, data: req.body });
         (0, memoryCache_1.invalidateCache)('public_locations');
+        (0, memoryCache_1.invalidateCache)('public_stats');
+        (0, memoryCache_1.invalidateCache)('public_jobs');
+        (0, memoryCache_1.invalidateCache)('seo_html:');
+        (0, memoryCache_1.invalidateCache)('sitemap_xml:');
         (0, response_1.sendSuccess)(res, loc, 'Location updated');
     }
     catch (error) {
@@ -1101,6 +1122,9 @@ const deleteLocation = async (req, res, next) => {
     try {
         await prisma_1.prisma.location.delete({ where: { id: req.params.id } });
         (0, memoryCache_1.invalidateCache)('public_locations');
+        (0, memoryCache_1.invalidateCache)('public_stats');
+        (0, memoryCache_1.invalidateCache)('public_jobs');
+        (0, memoryCache_1.invalidateCache)('sitemap_xml:');
         (0, response_1.sendSuccess)(res, null, 'Location deleted');
     }
     catch (error) {

@@ -72,7 +72,7 @@ export default function LocationJobs() {
                 Jobs in {location?.city}, {location?.state}
               </h1>
               <p className="text-slate-400 text-sm mt-1">
-                {jobs.length} verified job opening{jobs.length !== 1 ? 's' : ''} available
+                {((location as any)?.totalJobs ?? jobs.length)} verified job opening{((location as any)?.totalJobs ?? jobs.length) !== 1 ? 's' : ''} available
               </p>
             </div>
           </div>

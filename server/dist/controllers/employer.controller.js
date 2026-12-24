@@ -208,7 +208,7 @@ const getEmployerJobs = async (req, res, next) => {
                     company: { select: { name: true, logo: true } },
                     location: true,
                     category: true,
-                    _count: { select: { applications: true } },
+                    _count: { select: { applications: { where: { deletedAt: null } } } },
                 },
                 orderBy: { createdAt: 'desc' },
                 skip,
@@ -298,6 +298,16 @@ const postJob = async (req, res, next) => {
         const expiresAt = new Date();
         expiresAt.setDate(expiresAt.getDate() + jobDurationDays);
         const fullLocationText = locationText || [city || 'Guwahati', district || 'Kamrup Metropolitan (Guwahati)', state || 'Assam'].filter(Boolean).join(', ');
+        let resolvedLocationId = locationId || null;
+        if (!resolvedLocationId && (city || fullLocationText)) {
+            const targetCity = (city || 'Guwahati').trim();
+            const matchedLoc = await prisma_1.prisma.location.findFirst({
+                where: { city: { contains: targetCity } },
+                select: { id: true },
+            });
+            if (matchedLoc)
+                resolvedLocationId = matchedLoc.id;
+        }
         const job = await prisma_1.prisma.$transaction(async (tx) => {
             const newJob = await tx.job.create({
                 data: {
@@ -317,7 +327,7 @@ const postJob = async (req, res, next) => {
                     salaryCurrency: salaryCurrency || 'INR',
                     salaryPeriod: salaryPeriod || 'MONTHLY',
                     showSalary: showSalary !== false,
-                    locationId: locationId || null,
+                    locationId: resolvedLocationId,
                     locationText: fullLocationText,
                     state: state || 'Assam',
                     district: district || 'Kamrup Metropolitan (Guwahati)',
@@ -470,6 +480,14 @@ const updateJob = async (req, res, next) => {
         }
         else if (!finalIsFeatured && job.status === 'FEATURED') {
             newStatus = 'PUBLISHED';
+        }
+        if (jobData.city && !jobData.locationId) {
+            const matchedLoc = await prisma_1.prisma.location.findFirst({
+                where: { city: { contains: String(jobData.city).trim() } },
+                select: { id: true },
+            });
+            if (matchedLoc)
+                jobData.locationId = matchedLoc.id;
         }
         const updated = await prisma_1.prisma.$transaction(async (tx) => {
             const updatedJob = await tx.job.update({
@@ -817,10 +835,10 @@ const getAllApplicants = async (req, res, next) => {
         }
         if (keyword) {
             where.OR = [
-                { candidate: { firstName: { contains: keyword, mode: 'insensitive' } } },
-                { candidate: { lastName: { contains: keyword, mode: 'insensitive' } } },
-                { candidate: { headline: { contains: keyword, mode: 'insensitive' } } },
-                { candidate: { currentLocation: { contains: keyword, mode: 'insensitive' } } },
+                { candidate: { firstName: { contains: keyword } } },
+                { candidate: { lastName: { contains: keyword } } },
+                { candidate: { headline: { contains: keyword } } },
+                { candidate: { currentLocation: { contains: keyword } } },
             ];
         }
         // Order
@@ -986,6 +1004,7 @@ const updateApplicationStatus = async (req, res, next) => {
                 viewedAt: status === 'VIEWED' && !application.viewedAt ? new Date() : application.viewedAt,
             },
         });
+        (0, memoryCache_1.invalidateCache)('public_stats');
         // Notify candidate
         const statusMessages = {
             VIEWED: 'Your application has been reviewed.',
@@ -1802,14 +1821,14 @@ const getAnalytics = async (req, res, next) => {
         const employer = await prisma_1.prisma.employer.findUnique({ where: { userId: req.user.id } });
         if (!employer)
             throw new errors_1.AppError('Employer not found', 404);
-        const [jobs, recentApplications] = await Promise.all([
+        const [rawJobs, recentApplications, statusBreakdown] = await Promise.all([
             prisma_1.prisma.job.findMany({
                 where: { employerId: employer.id, deletedAt: null },
-                include: { _count: { select: { applications: true } } },
+                include: { _count: { select: { applications: { where: { deletedAt: null } } } } },
                 orderBy: { applicationCount: 'desc' },
             }),
             prisma_1.prisma.application.findMany({
-                where: { job: { employerId: employer.id } },
+                where: { job: { employerId: employer.id, deletedAt: null }, deletedAt: null },
                 include: {
                     candidate: { select: { firstName: true, lastName: true, profilePhoto: true, headline: true } },
                     job: { select: { title: true } },
@@ -1817,15 +1836,20 @@ const getAnalytics = async (req, res, next) => {
                 orderBy: { appliedAt: 'desc' },
                 take: 10,
             }),
+            prisma_1.prisma.application.groupBy({
+                by: ['status'],
+                where: { job: { employerId: employer.id, deletedAt: null }, deletedAt: null },
+                _count: true,
+            }),
         ]);
+        const jobs = rawJobs
+            .map((j) => ({
+            ...j,
+            applicationCount: j._count?.applications ?? 0,
+        }))
+            .sort((a, b) => b.applicationCount - a.applicationCount);
         const totalApplications = jobs.reduce((sum, j) => sum + j.applicationCount, 0);
         const totalViews = jobs.reduce((sum, j) => sum + j.viewCount, 0);
-        // Application status breakdown
-        const statusBreakdown = await prisma_1.prisma.application.groupBy({
-            by: ['status'],
-            where: { job: { employerId: employer.id } },
-            _count: true,
-        });
         (0, response_1.sendSuccess)(res, {
             jobs,
             recentApplications,
@@ -1877,7 +1901,7 @@ const getEmployerCounts = async (req, res, next) => {
         const [myListings, searchResumes, atsApplicants] = await Promise.all([
             prisma_1.prisma.job.count({ where: { employerId: employer.id, deletedAt: null } }),
             prisma_1.prisma.candidate.count({ where: { deletedAt: null, resumeVisibility: { in: ['PUBLIC', 'EMPLOYERS_ONLY'] } } }),
-            prisma_1.prisma.application.count({ where: { job: { employerId: employer.id }, deletedAt: null } }),
+            prisma_1.prisma.application.count({ where: { job: { employerId: employer.id, deletedAt: null }, deletedAt: null } }),
         ]);
         (0, response_1.sendSuccess)(res, {
             myListings,

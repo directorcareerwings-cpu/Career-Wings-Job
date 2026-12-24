@@ -511,6 +511,7 @@ const applyForJob = async (req, res, next) => {
         });
         // Consume credit AFTER successful application
         await (0, subscription_service_1.consumeCredit)(req.user.id, 'jobApplications').catch(console.error);
+        Promise.resolve().then(() => __importStar(require('../lib/memoryCache'))).then(({ invalidateCache }) => invalidateCache('public_stats')).catch(() => { });
         // Notify employer
         await (0, notification_service_1.createNotification)(job.employer.userId, 'APPLICATION_RECEIVED', 'New Application Received', `${candidate.firstName} ${candidate.lastName} applied for "${job.title}"`, `/employer/jobs/${jobId}/applicants`);
         // Send email to candidate

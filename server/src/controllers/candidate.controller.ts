@@ -446,6 +446,7 @@ export const applyForJob = async (req: AuthenticatedRequest, res: Response, next
 
     // Consume credit AFTER successful application
     await consumeCredit(req.user!.id, 'jobApplications').catch(console.error);
+    import('../lib/memoryCache').then(({ invalidateCache }) => invalidateCache('public_stats')).catch(() => {});
 
     // Notify employer
     await createNotification(
