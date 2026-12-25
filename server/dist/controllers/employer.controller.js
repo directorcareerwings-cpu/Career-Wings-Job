@@ -878,8 +878,10 @@ const getAllApplicants = async (req, res, next) => {
                         include: {
                             user: { select: { email: true } },
                             candidateSkills: { include: { skill: true } },
-                            education: { take: 1, orderBy: { startYear: 'desc' } },
-                            experience: { take: 1, orderBy: { startDate: 'desc' } },
+                            education: { orderBy: { startYear: 'desc' } },
+                            experience: { orderBy: { startDate: 'desc' } },
+                            certifications: true,
+                            languages: true,
                         },
                     },
                     job: {
@@ -970,8 +972,10 @@ const getApplicants = async (req, res, next) => {
                         include: {
                             user: { select: { email: true } },
                             candidateSkills: { include: { skill: true } },
-                            education: { take: 1, orderBy: { startYear: 'desc' } },
-                            experience: { take: 1, orderBy: { startDate: 'desc' } },
+                            education: { orderBy: { startYear: 'desc' } },
+                            experience: { orderBy: { startDate: 'desc' } },
+                            certifications: true,
+                            languages: true,
                         },
                     },
                 },
@@ -1743,6 +1747,8 @@ const downloadCandidateResume = async (req, res, next) => {
             include: {
                 user: { select: { email: true } },
                 candidateSkills: { include: { skill: true } },
+                education: { orderBy: { startYear: 'desc' } },
+                experience: { orderBy: { startDate: 'desc' } },
             },
         });
         if (!candidate || candidate.deletedAt) {
@@ -1751,37 +1757,59 @@ const downloadCandidateResume = async (req, res, next) => {
         if (candidate.resumeVisibility === 'PRIVATE') {
             throw new errors_1.AppError('This candidate\'s resume is not available for download', 403);
         }
-        const relPath = (candidate.resumeFile || `/uploads/resumes/${candidate.id}_resume.pdf`).replace('/uploads/', 'uploads/');
-        const filePath = path_1.default.join(process.cwd(), relPath);
-        // If file does not exist on disk, synthesize an authentic Career Wings PDF resume
-        if (!fs_1.default.existsSync(filePath)) {
-            const dir = path_1.default.dirname(filePath);
-            if (!fs_1.default.existsSync(dir))
-                fs_1.default.mkdirSync(dir, { recursive: true });
-            const skillsStr = candidate.candidateSkills?.map((cs) => cs.skill?.name).filter(Boolean).join(', ') || '';
-            const pdfBuf = (0, pdfGenerator_1.generateCandidatePDFBuffer)({
-                firstName: candidate.firstName,
-                lastName: candidate.lastName,
-                headline: candidate.headline,
-                currentLocation: candidate.currentLocation,
-                phone: candidate.phone,
-                email: candidate.user?.email,
-                highestDegree: candidate.highestDegree,
-                educationLevel: candidate.educationLevel,
-                skills: skillsStr,
-            });
-            fs_1.default.writeFileSync(filePath, pdfBuf);
-        }
-        // Log download
+        // Log download & consume credit helper
         const employer = await prisma_1.prisma.employer.findUnique({ where: { userId: req.user.id } });
-        if (employer) {
-            await prisma_1.prisma.resumeSearchLog.create({
-                data: { employerId: employer.id, candidateId: candidate.id, action: 'DOWNLOADED' },
-            }).catch(() => null);
-        }
-        await (0, subscription_service_1.consumeCredit)(req.user.id, 'resumeDownloads').catch(console.error);
+        const recordDownload = async () => {
+            if (employer) {
+                await prisma_1.prisma.resumeSearchLog.create({
+                    data: { employerId: employer.id, candidateId: candidate.id, action: 'DOWNLOADED' },
+                }).catch(() => null);
+            }
+            await (0, subscription_service_1.consumeCredit)(req.user.id, 'resumeDownloads').catch(console.error);
+        };
         const downloadName = candidate.resumeFileName || `${candidate.firstName}_${candidate.lastName}_Resume.pdf`.replace(/\s+/g, '_');
-        res.download(filePath, downloadName);
+        // 1. Check real uploaded resume across all persistent upload roots
+        if (candidate.resumeFile) {
+            const rel = candidate.resumeFile.replace(/^\/+uploads\//, '');
+            for (const rootDir of (0, prisma_1.getAllUploadRoots)()) {
+                const candidatePath = path_1.default.join(rootDir, rel);
+                if (fs_1.default.existsSync(candidatePath)) {
+                    await recordDownload();
+                    res.download(candidatePath, downloadName);
+                    return;
+                }
+            }
+            // 2. Fallback to UploadedAsset database store (Hostinger container persistence)
+            const asset = await (0, uploadedAssetStore_1.getUploadedAssetFromDb)(candidate.resumeFile);
+            if (asset) {
+                await recordDownload();
+                res.setHeader('Content-Type', asset.mimeType);
+                res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(downloadName)}"`);
+                res.status(200).send(asset.data);
+                return;
+            }
+        }
+        // 3. Fallback: Synthesize an authentic Career Wings PDF resume from profile data
+        const relFallback = `/uploads/resumes/${candidate.id}_resume.pdf`.replace(/^\/+uploads\//, '');
+        const filePath = path_1.default.join((0, prisma_1.getAllUploadRoots)()[0], relFallback);
+        const dir = path_1.default.dirname(filePath);
+        if (!fs_1.default.existsSync(dir))
+            fs_1.default.mkdirSync(dir, { recursive: true });
+        const skillsStr = candidate.candidateSkills?.map((cs) => cs.skill?.name).filter(Boolean).join(', ') || '';
+        const pdfBuf = (0, pdfGenerator_1.generateCandidatePDFBuffer)({
+            firstName: candidate.firstName,
+            lastName: candidate.lastName,
+            headline: candidate.headline,
+            currentLocation: candidate.currentLocation,
+            phone: candidate.phone,
+            email: candidate.user?.email,
+            highestDegree: candidate.highestDegree,
+            educationLevel: candidate.educationLevel,
+            skills: skillsStr,
+        });
+        fs_1.default.writeFileSync(filePath, pdfBuf);
+        await recordDownload();
+        res.download(filePath, `${candidate.firstName}_${candidate.lastName}_Resume.pdf`.replace(/\s+/g, '_'));
     }
     catch (error) {
         next(error);

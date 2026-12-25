@@ -93,6 +93,7 @@ app.use((0, helmet_1.default)({
             ],
             frameSrc: [
                 "'self'",
+                'blob:',
                 'https://checkout.razorpay.com',
                 'https://*.razorpay.com',
                 'https://api.razorpay.com',

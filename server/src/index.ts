@@ -68,6 +68,7 @@ app.use(
         ],
         frameSrc: [
           "'self'",
+          'blob:',
           'https://checkout.razorpay.com',
           'https://*.razorpay.com',
           'https://api.razorpay.com',

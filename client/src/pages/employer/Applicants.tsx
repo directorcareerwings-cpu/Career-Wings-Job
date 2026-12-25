@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom'
 import { employerAPI } from '@/lib/api'
 import EmployerLayout from '@/components/layout/EmployerLayout'
 import { SEOMeta } from '@/components/seo/SEOMeta'
+import CandidateFullProfileModal from '@/components/employer/CandidateFullProfileModal'
 import {
   ArrowLeft,
   Check,
@@ -1313,115 +1314,47 @@ export default function Applicants() {
         </div>
       </div>
 
-      {/* CANDIDATE DETAIL MODAL */}
-      {selectedCandidateModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 space-y-5 shadow-2xl relative">
-            <button
-              type="button"
-              onClick={() => setSelectedCandidateModal(null)}
-              className="absolute right-5 top-5 p-2 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="flex items-center gap-4 border-b border-slate-100 pb-4">
-              <div className="w-14 h-14 rounded-2xl bg-blue-600 text-white flex items-center justify-center text-xl font-bold">
-                {selectedCandidateModal.firstName[0]}
-                {selectedCandidateModal.lastName[0]}
-              </div>
-              <div className="flex-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-lg font-bold text-slate-900">
-                    {selectedCandidateModal.firstName} {selectedCandidateModal.lastName}
-                  </h3>
-                  {(() => {
-                    const appForModal = applications.find(
-                      (a) => a.candidateId === selectedCandidateModal.id || a.candidate.id === selectedCandidateModal.id
-                    )
-                    if (!appForModal) return null
-                    return appForModal.isHighMatch || (appForModal.matchPercentage && appForModal.matchPercentage >= 80) ? (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 shadow-2xs">
-                        <Sparkles className="w-3.5 h-3.5 text-purple-600 fill-purple-300" />
-                        HIGH MATCH ({appForModal.matchPercentage}%)
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                        {appForModal.matchPercentage ? `${appForModal.matchPercentage}% match` : 'Applied'}
-                      </span>
-                    )
-                  })()}
-                </div>
-                <p className="text-xs text-slate-500">{selectedCandidateModal.headline}</p>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {selectedCandidateModal.currentLocation} • {selectedCandidateModal.totalExperience || 4} yrs Experience
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-4 text-xs text-slate-700">
-              <div>
-                <span className="font-bold text-slate-900 block mb-1">About / Summary:</span>
-                <p className="bg-slate-50 p-3 rounded-xl leading-relaxed text-slate-600">
-                  {selectedCandidateModal.summary || 'No profile summary provided.'}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <span className="font-bold text-slate-900 block mb-1">Highest Degree:</span>
-                  <p>{selectedCandidateModal.highestDegree || selectedCandidateModal.educationLevel || 'Not Specified'}</p>
-                </div>
-                <div>
-                  <span className="font-bold text-slate-900 block mb-1">Expected Salary:</span>
-                  <p>
-                    {selectedCandidateModal.expectedSalaryMin || selectedCandidateModal.expectedSalaryMax
-                      ? `${selectedCandidateModal.expectedSalaryMin ? `₹${selectedCandidateModal.expectedSalaryMin.toLocaleString('en-IN')}` : 'Not specified'} - ${selectedCandidateModal.expectedSalaryMax ? `₹${selectedCandidateModal.expectedSalaryMax.toLocaleString('en-IN')}` : 'Open'}/mo`
-                      : 'Not Disclosed'}
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <span className="font-bold text-slate-900 block mb-1.5">Key Skills:</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedCandidateModal.candidateSkills && selectedCandidateModal.candidateSkills.length > 0 ? (
-                    selectedCandidateModal.candidateSkills.map((s, idx) => (
-                      <span key={idx} className="px-2.5 py-1 rounded-lg bg-slate-100 font-medium text-slate-700">
-                        {s.skill.name}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-slate-400 italic">No skills listed on profile</span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-              {selectedCandidateModal.phone ? (
-                <a
-                  href={`tel:${selectedCandidateModal.phone}`}
-                  className="px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-xl flex items-center gap-2"
-                >
-                  <Phone className="w-3.5 h-3.5" /> Call Candidate
-                </a>
-              ) : (
-                <span className="px-4 py-2 bg-slate-100 text-slate-500 font-semibold text-xs rounded-xl flex items-center gap-2">
-                  <Phone className="w-3.5 h-3.5" /> No Phone Listed
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => setSelectedCandidateModal(null)}
-                className="px-4 py-2 bg-slate-100 text-slate-700 font-semibold text-xs rounded-xl"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* CANDIDATE FULL PROFILE & RESUME MODAL */}
+      {selectedCandidateModal && (() => {
+        const appForModal = applications.find(
+          (a) => a.candidateId === selectedCandidateModal.id || a.candidate.id === selectedCandidateModal.id
+        ) || null
+        const isModalNumberRevealed = Boolean(
+          appForModal &&
+            (revealedPhones[appForModal.id] ||
+              initialViewedIds.has(appForModal.id) ||
+              sessionRevealedIds.has(appForModal.id) ||
+              appForModal.status !== 'APPLIED')
+        )
+        return (
+          <CandidateFullProfileModal
+            candidate={selectedCandidateModal}
+            application={
+              appForModal
+                ? {
+                    id: appForModal.id,
+                    status: appForModal.status,
+                    appliedAt: appForModal.appliedAt,
+                    coverLetter: (appForModal as any).coverLetter || null,
+                    resumeSnapshot: (appForModal as any).resumeSnapshot || null,
+                    jobTitle: job?.title || null,
+                    matchPercentage: appForModal.matchPercentage,
+                    isHighMatch: appForModal.isHighMatch,
+                    matchingCriteria: appForModal.matchingCriteria,
+                  }
+                : null
+            }
+            isNumberRevealed={isModalNumberRevealed}
+            onRevealNumber={appForModal ? () => handleViewNumber(appForModal.id) : undefined}
+            onUpdateStatus={
+              appForModal
+                ? (newStatus) => handleUpdateStatus(appForModal.id, newStatus)
+                : undefined
+            }
+            onClose={() => setSelectedCandidateModal(null)}
+          />
+        )
+      })()}
 
       {/* SYSTEM SMS MODAL */}
       {smsModalCandidate && (
