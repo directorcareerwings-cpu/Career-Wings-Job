@@ -7,6 +7,7 @@ exports.prisma = void 0;
 exports.findProjectRoot = findProjectRoot;
 exports.getPersistentStoragePaths = getPersistentStoragePaths;
 exports.getPersistentUploadsDir = getPersistentUploadsDir;
+exports.getAllUploadRoots = getAllUploadRoots;
 exports.doesUploadedAssetExist = doesUploadedAssetExist;
 exports.createSafetyBackup = createSafetyBackup;
 exports.verifySqliteHeader = verifySqliteHeader;
@@ -132,16 +133,11 @@ function getPersistentUploadsDir() {
     return dirs;
 }
 /**
- * Verify whether an uploaded `/uploads/...` URL points to an actual file in any upload directory
+ * Return all candidate root upload directories on disk
  */
-function doesUploadedAssetExist(assetUrl) {
-    if (!assetUrl || !assetUrl.startsWith('/uploads/'))
-        return false;
-    const relPath = decodeURIComponent(assetUrl.replace(/^\/uploads\//, '').split('?')[0]);
-    if (!relPath || relPath.includes('..'))
-        return false;
+function getAllUploadRoots() {
     const persistentUploads = getPersistentUploadsDir();
-    const candidateRoots = [
+    const candidates = [
         persistentUploads.root,
         path_1.default.join(process.cwd(), process.env.UPLOAD_DIR || 'uploads'),
         path_1.default.join(process.cwd(), 'server', 'uploads'),
@@ -149,7 +145,30 @@ function doesUploadedAssetExist(assetUrl) {
         path_1.default.resolve(__dirname, '../../uploads'),
         path_1.default.resolve(__dirname, '../../server/uploads'),
     ];
-    for (const rootDir of candidateRoots) {
+    const seen = new Set();
+    const unique = [];
+    for (const dir of candidates) {
+        const resolved = path_1.default.resolve(dir);
+        if (!seen.has(resolved)) {
+            seen.add(resolved);
+            unique.push(dir);
+        }
+    }
+    return unique;
+}
+/**
+ * Verify whether an uploaded `/uploads/...` URL points to an actual file in any upload directory
+ */
+function doesUploadedAssetExist(assetUrl) {
+    if (!assetUrl)
+        return false;
+    const trimmed = assetUrl.trim().replace(/^uploads\//, '/uploads/');
+    if (!trimmed.startsWith('/uploads/'))
+        return false;
+    const relPath = decodeURIComponent(trimmed.replace(/^\/uploads\//, '').split('?')[0]);
+    if (!relPath || relPath.includes('..'))
+        return false;
+    for (const rootDir of getAllUploadRoots()) {
         const resolvedRoot = path_1.default.resolve(rootDir);
         const resolvedFile = path_1.default.resolve(rootDir, relPath);
         if (resolvedFile.startsWith(resolvedRoot) && fs_1.default.existsSync(resolvedFile)) {

@@ -20,6 +20,7 @@ import type { Job } from '@/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { jobsAPI } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
+import { CompanyLogo } from '@/components/ui/Avatar'
 import toast from 'react-hot-toast'
 
 interface JobCardProps {
@@ -150,15 +151,13 @@ export default function JobCard({
     return (
       <div className="bg-white rounded-xl border border-slate-200/80 hover:shadow-md hover:border-slate-300 transition-all duration-200 p-3.5 group">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl border border-slate-200 bg-white p-1 flex items-center justify-center shrink-0">
-            {company?.logo ? (
-              <img src={company.logo} alt={companyName} loading="lazy" decoding="async" className="w-full h-full object-contain" />
-            ) : (
-              <div className="w-full h-full bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center rounded-lg">
-                CW
-              </div>
-            )}
-          </div>
+          <CompanyLogo
+            logo={company?.logo}
+            name={companyName}
+            fallbackText={companyName.charAt(0).toUpperCase() || 'CW'}
+            className="w-10 h-10 rounded-xl border border-slate-200 bg-white p-1"
+            fallbackClassName="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs border border-slate-200"
+          />
           <div className="flex-1 min-w-0">
             <Link
               to={`/jobs/${job.slug || jobId}`}
@@ -226,15 +225,13 @@ export default function JobCard({
 
           {/* Top row: Logo + Bookmark */}
           <div className="flex items-start justify-between mb-4">
-            <div className="w-12 h-12 rounded-xl border border-gray-100 bg-gray-50 flex items-center justify-center shrink-0 overflow-hidden">
-              {company?.logo ? (
-                <img src={company.logo} alt={companyName} loading="lazy" decoding="async" className="w-full h-full object-contain" />
-              ) : (
-                <div className="w-full h-full bg-blue-600 text-white font-bold text-base flex items-center justify-center rounded-xl">
-                  {companyName.charAt(0)}
-                </div>
-              )}
-            </div>
+            <CompanyLogo
+              logo={company?.logo}
+              name={companyName}
+              fallbackText={companyName.charAt(0).toUpperCase()}
+              className="w-12 h-12 rounded-xl border border-gray-100 bg-white p-1"
+              fallbackClassName="w-12 h-12 rounded-xl bg-blue-600 text-white font-bold text-base"
+            />
 
             <div className="flex items-center gap-2">
               {job.isFeatured && (
@@ -346,21 +343,13 @@ export default function JobCard({
         {/* Left Side: Logo + Details */}
         <div className="flex items-start gap-3 flex-1 min-w-0">
           {/* Logo */}
-          <div className="w-11 h-11 rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center shrink-0 overflow-hidden">
-            {company?.logo ? (
-              <img
-                src={company.logo}
-                alt={companyName}
-                loading="lazy"
-                decoding="async"
-                className="w-full h-full object-contain"
-              />
-            ) : (
-              <div className="w-full h-full bg-blue-50 text-blue-600 font-bold text-xs flex items-center justify-center">
-                CW
-              </div>
-            )}
-          </div>
+          <CompanyLogo
+            logo={company?.logo}
+            name={companyName}
+            fallbackText={companyName.slice(0, 2).toUpperCase() || 'CW'}
+            className="w-11 h-11 rounded-lg border border-gray-200 bg-white p-1"
+            fallbackClassName="w-11 h-11 rounded-lg bg-blue-50 text-blue-600 font-bold text-xs border border-gray-200"
+          />
 
           {/* Info Column */}
           <div className="flex-1 min-w-0">

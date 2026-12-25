@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { employerAPI } from '@/lib/api'
 import EmployerLayout from '@/components/layout/EmployerLayout'
 import { SEOMeta } from '@/components/seo/SEOMeta'
+import { CompanyLogo } from '@/components/ui/Avatar'
 import {
   Building2,
   Globe,
@@ -166,22 +167,20 @@ export default function CompanyProfile() {
               <div className="flex flex-col sm:flex-row sm:items-center gap-5 mt-3">
                 {/* Logo Preview Container */}
                 <div className="relative shrink-0">
-                  {form.logo ? (
-                    <div className="w-24 h-24 rounded-2xl bg-white border-2 border-slate-200 p-1.5 flex items-center justify-center overflow-hidden shadow-xs">
-                      <img
-                        src={form.logo}
-                        alt="Company logo preview"
-                        className="w-full h-full object-contain rounded-xl"
-                        onError={(e) => {
-                          ;(e.currentTarget as any).style.display = 'none'
-                        }}
-                      />
-                    </div>
-                  ) : (
-                    <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-orange-400 to-amber-500 text-white flex flex-col items-center justify-center font-bold text-2xl shadow-xs">
-                      {form.name ? form.name.charAt(0).toUpperCase() : <Building2 className="w-8 h-8 opacity-80" />}
-                    </div>
-                  )}
+                  <CompanyLogo
+                    logo={form.logo}
+                    name={form.name || 'Company'}
+                    loading="eager"
+                    className="w-24 h-24 rounded-2xl bg-white border-2 border-slate-200 p-1.5 shadow-xs"
+                    fallbackClassName="w-24 h-24 rounded-2xl bg-gradient-to-br from-orange-400 to-amber-500 text-white font-bold text-2xl shadow-xs"
+                    fallbackIcon={
+                      form.name ? (
+                        <span>{form.name.charAt(0).toUpperCase()}</span>
+                      ) : (
+                        <Building2 className="w-8 h-8 opacity-80" />
+                      )
+                    }
+                  />
 
                   {form.logo && (
                     <div className="absolute -top-1.5 -right-1.5 bg-emerald-500 text-white rounded-full p-0.5 shadow-xs" title="Logo Active">

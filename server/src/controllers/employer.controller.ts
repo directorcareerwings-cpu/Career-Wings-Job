@@ -19,6 +19,7 @@ import { sendApplicationStatusEmail } from '../services/email.service';
 import { generateCandidatePDFBuffer } from '../lib/pdfGenerator';
 import { onJobPublished, onJobRemovedOrExpired, invalidatePublicJobCaches } from '../services/seo.service';
 import { invalidateCache } from '../lib/memoryCache';
+import { persistUploadedFileToDb, resolveEffectiveCompanyLogo } from '../lib/uploadedAssetStore';
 
 // ---- COMPANY PROFILE ----
 
@@ -29,6 +30,10 @@ export const getCompanyProfile = async (req: AuthenticatedRequest, res: Response
       include: { company: true },
     });
     if (!employer) throw new AppError('Employer profile not found', 404);
+    if (employer.company) {
+      const resolved = await resolveEffectiveCompanyLogo(employer.company);
+      employer.company = { ...employer.company, logo: resolved.logo };
+    }
     sendSuccess(res, employer);
   } catch (error) { next(error); }
 };
@@ -97,6 +102,7 @@ export const uploadCompanyLogo = async (req: AuthenticatedRequest, res: Response
     if (!employer) throw new AppError('Employer not found', 404);
 
     const logoUrl = `/uploads/images/${file.filename}`;
+    await persistUploadedFileToDb(file.path, logoUrl, file.mimetype);
 
     if (!employer.companyId) {
       const company = await prisma.company.create({
@@ -119,6 +125,9 @@ export const uploadCompanyLogo = async (req: AuthenticatedRequest, res: Response
 
     invalidateCache('public_companies');
     invalidateCache('public_top_companies');
+    invalidateCache('public_featured_jobs');
+    invalidateCache('public_jobs');
+    invalidateCache('seo_html:');
     sendSuccess(res, { logo: logoUrl }, 'Company logo uploaded successfully (Max 2 MB)');
   } catch (error) { next(error); }
 };

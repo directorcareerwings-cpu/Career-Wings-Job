@@ -8,6 +8,7 @@ exports.ensureMysqlDatabaseReady = ensureMysqlDatabaseReady;
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const prisma_1 = require("./prisma");
+const uploadedAssetStore_1 = require("./uploadedAssetStore");
 const mysql_embedded_setup_1 = require("./mysql-embedded-setup");
 const mysql_datetime_queries_1 = require("./mysql-datetime-queries");
 /**
@@ -100,6 +101,7 @@ async function ensureMysqlDatabaseReady(force = false) {
     else {
         console.log('✔ All core MySQL database tables verified.');
     }
+    await (0, uploadedAssetStore_1.ensureUploadedAssetTable)();
     // 3. Always run datetime sanitizer to eliminate any 0000-00-00 datetime values across all tables
     await sanitizeMysqlDatetimes();
     // 4. Verify user and package records

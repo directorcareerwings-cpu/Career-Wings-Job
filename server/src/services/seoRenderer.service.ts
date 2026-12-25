@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { prisma } from '../lib/prisma';
+import { resolveEffectiveCompanyLogo } from '../lib/uploadedAssetStore';
 import {
   buildJobBreadcrumbsSchema,
   buildJobPostingSchema,
@@ -343,6 +344,10 @@ export const renderSeoHtmlForPath = async (
         Boolean(job.expiresAt && new Date(job.expiresAt).getTime() < Date.now());
       const cleanTitle = normalizeJobTitleForSeo(job.title);
       const companyName = job.company?.name || 'Career Wings Employer';
+      if (job.company) {
+        const resolvedLogo = await resolveEffectiveCompanyLogo(job.company);
+        job.company = { ...job.company, logo: resolvedLogo.logo };
+      }
       const city = job.city || job.location?.city || 'Guwahati';
       const state = job.state || job.location?.state || 'Assam';
 
@@ -422,6 +427,8 @@ export const renderSeoHtmlForPath = async (
         schemas: [],
       };
     } else {
+      const resolvedLogo = await resolveEffectiveCompanyLogo(company);
+      const effectiveCompanyLogo = resolvedLogo.logo;
       const compUrl = `${siteUrl}/companies/${company.slug}`;
       resolved = {
         statusCode: 200,
@@ -433,14 +440,14 @@ export const renderSeoHtmlForPath = async (
         canonicalUrl: compUrl,
         robots: 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1',
         ogType: 'website',
-        ogImage: toAbsoluteUrl(company.logo, siteUrl, `${siteUrl}/og-image.jpg`),
+        ogImage: toAbsoluteUrl(effectiveCompanyLogo, siteUrl, `${siteUrl}/og-image.jpg`),
         schemas: [
           {
             '@context': 'https://schema.org',
             '@type': 'Organization',
             name: company.name,
             url: company.website || compUrl,
-            logo: toAbsoluteUrl(company.logo, siteUrl, `${siteUrl}/images/logo.png`),
+            logo: toAbsoluteUrl(effectiveCompanyLogo, siteUrl, `${siteUrl}/images/logo.png`),
             description: company.description || `Careers at ${company.name} on Career Wings.`,
           },
           {

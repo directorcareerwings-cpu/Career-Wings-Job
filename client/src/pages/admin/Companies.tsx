@@ -32,6 +32,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { Company } from '@/types'
+import { CompanyLogo } from '@/components/ui/Avatar'
 
 const COMMON_INDUSTRIES = [
   'Healthcare & Hospital',
@@ -298,6 +299,7 @@ export default function AdminCompanies() {
       toast.error('Failed to upload logo image')
     } finally {
       setUploadingLogo(false)
+      e.target.value = ''
     }
   }
 
@@ -543,21 +545,13 @@ export default function AdminCompanies() {
                         {/* Company Logo & Info */}
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
-                            {c.logo ? (
-                              <img
-                                src={c.logo}
-                                alt={c.name}
-                                className="w-10 h-10 rounded-xl object-contain bg-slate-50 border border-slate-100 p-1 shrink-0"
-                                onError={(e) => {
-                                  // Fallback to initials if image fails
-                                  ;(e.currentTarget as any).style.display = 'none'
-                                }}
-                              />
-                            ) : (
-                              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white font-bold flex items-center justify-center text-sm shadow-sm shrink-0">
-                                {c.name?.charAt(0)?.toUpperCase() || 'C'}
-                              </div>
-                            )}
+                            <CompanyLogo
+                              logo={c.logo}
+                              name={c.name}
+                              fallbackText={c.name?.charAt(0)?.toUpperCase() || 'C'}
+                              className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 p-1"
+                              fallbackClassName="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white font-bold text-sm shadow-sm"
+                            />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="font-bold text-slate-900 group-hover:text-teal-600 transition truncate">
@@ -571,6 +565,14 @@ export default function AdminCompanies() {
                                 {c.isFeatured && (
                                   <span title="Featured Company">
                                     <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                  </span>
+                                )}
+                                {(c as any).logoMissing && (
+                                  <span
+                                    title="Logo file missing from server — click Edit to re-upload"
+                                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 shrink-0"
+                                  >
+                                    Re-upload logo
                                   </span>
                                 )}
                               </div>
@@ -711,17 +713,14 @@ export default function AdminCompanies() {
                 </button>
 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  {viewModalCompany.logo ? (
-                    <img
-                      src={viewModalCompany.logo}
-                      alt={viewModalCompany.name}
-                      className="w-16 h-16 rounded-2xl object-contain bg-white p-1.5 shadow-md shrink-0"
-                    />
-                  ) : (
-                    <div className="w-16 h-16 rounded-2xl bg-white/10 text-white border border-white/20 font-bold text-2xl flex items-center justify-center shadow-md shrink-0">
-                      {viewModalCompany.name?.charAt(0)?.toUpperCase() || 'C'}
-                    </div>
-                  )}
+                  <CompanyLogo
+                    logo={viewModalCompany.logo}
+                    name={viewModalCompany.name}
+                    loading="eager"
+                    fallbackText={viewModalCompany.name?.charAt(0)?.toUpperCase() || 'C'}
+                    className="w-16 h-16 rounded-2xl bg-white p-1.5 shadow-md border-0"
+                    fallbackClassName="w-16 h-16 rounded-2xl bg-white/10 text-white border border-white/20 font-bold text-2xl shadow-md"
+                  />
 
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -1111,10 +1110,12 @@ export default function AdminCompanies() {
                       </div>
                       {formData.logo && (
                         <div className="mt-2 flex items-center gap-2">
-                          <img
-                            src={formData.logo}
-                            alt="Logo preview"
-                            className="w-8 h-8 rounded-lg object-contain bg-slate-50 border border-slate-200 p-0.5"
+                          <CompanyLogo
+                            logo={formData.logo}
+                            name={formData.name || 'Company'}
+                            loading="eager"
+                            className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200 p-0.5"
+                            fallbackClassName="w-8 h-8 rounded-lg bg-slate-200 text-slate-600 text-xs font-bold"
                           />
                           <span className="text-[11px] text-slate-400">Logo preview ready</span>
                         </div>

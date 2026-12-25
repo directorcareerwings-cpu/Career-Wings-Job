@@ -117,6 +117,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <img
                 src={logoUrl}
                 alt="Career Wings"
+                onError={(e) => {
+                  const img = e.currentTarget as HTMLImageElement
+                  if (!img.src.endsWith('/images/logo.png')) {
+                    img.src = '/images/logo.png'
+                  }
+                }}
                 className="h-8 w-auto max-w-[150px] object-contain"
               />
             ) : (

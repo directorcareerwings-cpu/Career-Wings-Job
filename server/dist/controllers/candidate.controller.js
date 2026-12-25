@@ -41,6 +41,7 @@ const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
 const slugify_1 = __importDefault(require("slugify"));
 const prisma_1 = require("../lib/prisma");
+const uploadedAssetStore_1 = require("../lib/uploadedAssetStore");
 const response_1 = require("../lib/response");
 const errors_1 = require("../lib/errors");
 const subscription_service_1 = require("../services/subscription.service");
@@ -210,6 +211,7 @@ const uploadPhoto = async (req, res, next) => {
         if (!file)
             throw new errors_1.AppError('No image file provided. Please choose a photo under 5 MB.', 400);
         const imageUrl = `/uploads/images/${file.filename}`;
+        await (0, uploadedAssetStore_1.persistUploadedFileToDb)(file.path, imageUrl, file.mimetype);
         await prisma_1.prisma.candidate.update({
             where: { userId: req.user.id },
             data: { profilePhoto: imageUrl },
@@ -410,11 +412,16 @@ const uploadResume = async (req, res, next) => {
             throw new errors_1.AppError('Profile not found', 404);
         // Delete old resume if exists
         if (candidate.resumeFile) {
-            const oldPath = path_1.default.join(process.cwd(), candidate.resumeFile.replace('/uploads/', 'uploads/'));
-            if (fs_1.default.existsSync(oldPath))
-                fs_1.default.unlinkSync(oldPath);
+            const rel = candidate.resumeFile.replace(/^\/uploads\//, '');
+            for (const rootDir of (0, prisma_1.getAllUploadRoots)()) {
+                const oldPath = path_1.default.join(rootDir, rel);
+                if (fs_1.default.existsSync(oldPath))
+                    fs_1.default.unlinkSync(oldPath);
+            }
+            await (0, uploadedAssetStore_1.deleteUploadedAssetFromDb)(candidate.resumeFile);
         }
         const resumePath = `/uploads/resumes/${req.file.filename}`;
+        await (0, uploadedAssetStore_1.persistUploadedFileToDb)(req.file.path, resumePath, req.file.mimetype);
         await prisma_1.prisma.candidate.update({
             where: { userId: req.user.id },
             data: { resumeFile: resumePath, resumeFileName: req.file.originalname, resumeUpdatedAt: new Date() },
@@ -431,10 +438,22 @@ const downloadResume = async (req, res, next) => {
         const candidate = await prisma_1.prisma.candidate.findUnique({ where: { userId: req.user.id } });
         if (!candidate || !candidate.resumeFile)
             throw new errors_1.AppError('No resume found', 404);
-        const filePath = path_1.default.join(process.cwd(), candidate.resumeFile.replace('/uploads/', 'uploads/'));
-        if (!fs_1.default.existsSync(filePath))
-            throw new errors_1.AppError('Resume file not found on server', 404);
-        res.download(filePath, candidate.resumeFileName || 'resume.pdf');
+        const rel = candidate.resumeFile.replace(/^\/uploads\//, '');
+        for (const rootDir of (0, prisma_1.getAllUploadRoots)()) {
+            const filePath = path_1.default.join(rootDir, rel);
+            if (fs_1.default.existsSync(filePath)) {
+                res.download(filePath, candidate.resumeFileName || 'resume.pdf');
+                return;
+            }
+        }
+        const asset = await (0, uploadedAssetStore_1.getUploadedAssetFromDb)(candidate.resumeFile);
+        if (asset) {
+            res.setHeader('Content-Type', asset.mimeType);
+            res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(candidate.resumeFileName || asset.filename || 'resume.pdf')}"`);
+            res.status(200).send(asset.data);
+            return;
+        }
+        throw new errors_1.AppError('Resume file not found on server', 404);
     }
     catch (error) {
         next(error);
@@ -447,9 +466,13 @@ const deleteResume = async (req, res, next) => {
         if (!candidate)
             throw new errors_1.AppError('Profile not found', 404);
         if (candidate.resumeFile) {
-            const filePath = path_1.default.join(process.cwd(), candidate.resumeFile.replace('/uploads/', 'uploads/'));
-            if (fs_1.default.existsSync(filePath))
-                fs_1.default.unlinkSync(filePath);
+            const rel = candidate.resumeFile.replace(/^\/uploads\//, '');
+            for (const rootDir of (0, prisma_1.getAllUploadRoots)()) {
+                const filePath = path_1.default.join(rootDir, rel);
+                if (fs_1.default.existsSync(filePath))
+                    fs_1.default.unlinkSync(filePath);
+            }
+            await (0, uploadedAssetStore_1.deleteUploadedAssetFromDb)(candidate.resumeFile);
         }
         await prisma_1.prisma.candidate.update({
             where: { userId: req.user.id },
@@ -555,7 +578,19 @@ const getApplications = async (req, res, next) => {
             }),
             prisma_1.prisma.application.count({ where }),
         ]);
-        (0, response_1.sendPaginated)(res, applications, total, page, limit);
+        const sanitizedApplications = await Promise.all(applications.map(async (app) => {
+            if (!app.job?.company)
+                return app;
+            const resolved = await (0, uploadedAssetStore_1.resolveEffectiveCompanyLogo)(app.job.company);
+            return {
+                ...app,
+                job: {
+                    ...app.job,
+                    company: { ...app.job.company, logo: resolved.logo },
+                },
+            };
+        }));
+        (0, response_1.sendPaginated)(res, sanitizedApplications, total, page, limit);
     }
     catch (error) {
         next(error);

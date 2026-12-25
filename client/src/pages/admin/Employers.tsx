@@ -29,6 +29,7 @@ import {
 import toast from 'react-hot-toast'
 import { Employer } from '@/types'
 import AssignPackageModal from '@/components/admin/AssignPackageModal'
+import { CompanyLogo } from '@/components/ui/Avatar'
 
 interface EmployerFormState {
   firstName: string
@@ -470,15 +471,13 @@ export default function AdminEmployers() {
                         </td>
                         <td className="py-3.5 px-4 text-slate-700 font-medium">
                           <div className="flex items-center gap-2">
-                            {emp.company?.logo ? (
-                              <img
-                                src={emp.company.logo}
-                                alt=""
-                                className="w-6 h-6 rounded-lg object-contain bg-slate-100"
-                              />
-                            ) : (
-                              <Building2 className="w-4 h-4 text-slate-400" />
-                            )}
+                            <CompanyLogo
+                              logo={emp.company?.logo}
+                              name={emp.company?.name || 'Company'}
+                              className="w-6 h-6 rounded-lg bg-slate-100 p-0.5 border-slate-200"
+                              fallbackClassName="w-6 h-6 rounded-lg bg-slate-100 text-slate-400"
+                              fallbackIcon={<Building2 className="w-3.5 h-3.5 text-slate-400" />}
+                            />
                             <span>{emp.company?.name || 'Individual Recruiter'}</span>
                           </div>
                         </td>

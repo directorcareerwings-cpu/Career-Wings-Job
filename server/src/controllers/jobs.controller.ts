@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma';
 import { sendSuccess, sendPaginated } from '../lib/response';
 import { AppError } from '../lib/errors';
 import { getCached, setCached } from '../lib/memoryCache';
+import { resolveEffectiveCompanyLogo, sanitizeJobsCompanyLogos } from '../lib/uploadedAssetStore';
 
 /** Lean projection for job cards in listing/featured endpoints (omits large HTML descriptions). */
 export const PUBLIC_JOB_CARD_SELECT = {
@@ -131,8 +132,9 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
       prisma.job.count({ where }),
     ]);
 
-    setCached(cacheKey, { jobs, total, page, limit }, 30);
-    sendPaginated(res, jobs, total, page, limit);
+    const sanitizedJobs = await sanitizeJobsCompanyLogos(jobs);
+    setCached(cacheKey, { jobs: sanitizedJobs, total, page, limit }, 30);
+    sendPaginated(res, sanitizedJobs, total, page, limit);
   } catch (error) { next(error); }
 };
 
@@ -163,6 +165,11 @@ export const getJobDetail = async (req: Request, res: Response, next: NextFuncti
         data: { viewCount: { increment: 1 }, updatedAt: job.updatedAt },
       })
       .catch(console.error);
+
+    if (job.company) {
+      const resolvedLogo = await resolveEffectiveCompanyLogo(job.company);
+      job.company = { ...job.company, logo: resolvedLogo.logo };
+    }
 
     sendSuccess(res, job);
   } catch (error) { next(error); }
@@ -220,8 +227,9 @@ export const getSimilarJobs = async (req: Request, res: Response, next: NextFunc
       orderBy: { publishedAt: 'desc' },
     });
 
-    setCached(cacheKey, similar, 60);
-    sendSuccess(res, similar);
+    const sanitizedSimilar = await sanitizeJobsCompanyLogos(similar);
+    setCached(cacheKey, sanitizedSimilar, 60);
+    sendSuccess(res, sanitizedSimilar);
   } catch (error) { next(error); }
 };
 
@@ -244,7 +252,8 @@ export const getFeaturedJobs = async (req: Request, res: Response, next: NextFun
       take: 12,
     });
 
-    setCached('public_featured_jobs', jobs, 45);
-    sendSuccess(res, jobs);
+    const sanitizedJobs = await sanitizeJobsCompanyLogos(jobs);
+    setCached('public_featured_jobs', sanitizedJobs, 45);
+    sendSuccess(res, sanitizedJobs);
   } catch (error) { next(error); }
 };

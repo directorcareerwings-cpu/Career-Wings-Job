@@ -5,6 +5,7 @@ const prisma_1 = require("../lib/prisma");
 const response_1 = require("../lib/response");
 const errors_1 = require("../lib/errors");
 const memoryCache_1 = require("../lib/memoryCache");
+const uploadedAssetStore_1 = require("../lib/uploadedAssetStore");
 /** Lean projection for job cards in listing/featured endpoints (omits large HTML descriptions). */
 exports.PUBLIC_JOB_CARD_SELECT = {
     id: true,
@@ -126,8 +127,9 @@ const searchJobs = async (req, res, next) => {
             }),
             prisma_1.prisma.job.count({ where }),
         ]);
-        (0, memoryCache_1.setCached)(cacheKey, { jobs, total, page, limit }, 30);
-        (0, response_1.sendPaginated)(res, jobs, total, page, limit);
+        const sanitizedJobs = await (0, uploadedAssetStore_1.sanitizeJobsCompanyLogos)(jobs);
+        (0, memoryCache_1.setCached)(cacheKey, { jobs: sanitizedJobs, total, page, limit }, 30);
+        (0, response_1.sendPaginated)(res, sanitizedJobs, total, page, limit);
     }
     catch (error) {
         next(error);
@@ -159,6 +161,10 @@ const getJobDetail = async (req, res, next) => {
             data: { viewCount: { increment: 1 }, updatedAt: job.updatedAt },
         })
             .catch(console.error);
+        if (job.company) {
+            const resolvedLogo = await (0, uploadedAssetStore_1.resolveEffectiveCompanyLogo)(job.company);
+            job.company = { ...job.company, logo: resolvedLogo.logo };
+        }
         (0, response_1.sendSuccess)(res, job);
     }
     catch (error) {
@@ -216,8 +222,9 @@ const getSimilarJobs = async (req, res, next) => {
             take: 5,
             orderBy: { publishedAt: 'desc' },
         });
-        (0, memoryCache_1.setCached)(cacheKey, similar, 60);
-        (0, response_1.sendSuccess)(res, similar);
+        const sanitizedSimilar = await (0, uploadedAssetStore_1.sanitizeJobsCompanyLogos)(similar);
+        (0, memoryCache_1.setCached)(cacheKey, sanitizedSimilar, 60);
+        (0, response_1.sendSuccess)(res, sanitizedSimilar);
     }
     catch (error) {
         next(error);
@@ -241,8 +248,9 @@ const getFeaturedJobs = async (req, res, next) => {
             orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
             take: 12,
         });
-        (0, memoryCache_1.setCached)('public_featured_jobs', jobs, 45);
-        (0, response_1.sendSuccess)(res, jobs);
+        const sanitizedJobs = await (0, uploadedAssetStore_1.sanitizeJobsCompanyLogos)(jobs);
+        (0, memoryCache_1.setCached)('public_featured_jobs', sanitizedJobs, 45);
+        (0, response_1.sendSuccess)(res, sanitizedJobs);
     }
     catch (error) {
         next(error);

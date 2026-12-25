@@ -7,6 +7,7 @@ exports.renderSeoHtmlForPath = exports.isCrawlerUserAgent = exports.CRAWLER_USER
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const prisma_1 = require("../lib/prisma");
+const uploadedAssetStore_1 = require("../lib/uploadedAssetStore");
 const seo_service_1 = require("./seo.service");
 const resolveClientDistDir = () => {
     const potentialClientDirs = [
@@ -296,6 +297,10 @@ const renderSeoHtmlForPath = async (rawPath, htmlTemplate, options) => {
                 Boolean(job.expiresAt && new Date(job.expiresAt).getTime() < Date.now());
             const cleanTitle = (0, seo_service_1.normalizeJobTitleForSeo)(job.title);
             const companyName = job.company?.name || 'Career Wings Employer';
+            if (job.company) {
+                const resolvedLogo = await (0, uploadedAssetStore_1.resolveEffectiveCompanyLogo)(job.company);
+                job.company = { ...job.company, logo: resolvedLogo.logo };
+            }
             const city = job.city || job.location?.city || 'Guwahati';
             const state = job.state || job.location?.state || 'Assam';
             resolved = {
@@ -366,6 +371,8 @@ const renderSeoHtmlForPath = async (rawPath, htmlTemplate, options) => {
             };
         }
         else {
+            const resolvedLogo = await (0, uploadedAssetStore_1.resolveEffectiveCompanyLogo)(company);
+            const effectiveCompanyLogo = resolvedLogo.logo;
             const compUrl = `${siteUrl}/companies/${company.slug}`;
             resolved = {
                 statusCode: 200,
@@ -376,14 +383,14 @@ const renderSeoHtmlForPath = async (rawPath, htmlTemplate, options) => {
                 canonicalUrl: compUrl,
                 robots: 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1',
                 ogType: 'website',
-                ogImage: toAbsoluteUrl(company.logo, siteUrl, `${siteUrl}/og-image.jpg`),
+                ogImage: toAbsoluteUrl(effectiveCompanyLogo, siteUrl, `${siteUrl}/og-image.jpg`),
                 schemas: [
                     {
                         '@context': 'https://schema.org',
                         '@type': 'Organization',
                         name: company.name,
                         url: company.website || compUrl,
-                        logo: toAbsoluteUrl(company.logo, siteUrl, `${siteUrl}/images/logo.png`),
+                        logo: toAbsoluteUrl(effectiveCompanyLogo, siteUrl, `${siteUrl}/images/logo.png`),
                         description: company.description || `Careers at ${company.name} on Career Wings.`,
                     },
                     {

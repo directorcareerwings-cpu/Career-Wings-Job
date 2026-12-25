@@ -17,6 +17,14 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 import { errorHandler, notFoundHandler } from './lib/errors';
 import { prisma, getPersistentStoragePaths, getPersistentUploadsDir, findProjectRoot, isMysqlConfigured, doesUploadedAssetExist } from './lib/prisma';
+import {
+  ensureUploadedAssetTable,
+  getUploadedAssetFromDb,
+  writeAssetToPersistentDisk,
+  restoreUploadedAssetsFromDb,
+  backfillDiskUploadsToDb,
+  doesUploadedAssetExistEverywhere,
+} from './lib/uploadedAssetStore';
 import { getCached, setCached, invalidateCache } from './lib/memoryCache';
 import { startCronJobs } from './crons';
 
@@ -202,6 +210,28 @@ for (const dir of potentialUploadDirs) {
     app.use('/uploads', express.static(dir, { maxAge: '7d', etag: true }));
   }
 }
+
+// 3.1 Database-backed fallback for /uploads/* so assets survive container/build wipes on Hostinger
+app.use('/uploads', async (req: Request, res: Response, next: NextFunction) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  try {
+    const subPath = req.path.startsWith('/') ? req.path : `/${req.path}`;
+    const asset = await getUploadedAssetFromDb(`/uploads${subPath}`);
+    if (!asset) return next();
+
+    writeAssetToPersistentDisk(asset);
+    res.setHeader('Content-Type', asset.mimeType);
+    res.setHeader('Content-Length', String(asset.data.length));
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    if (req.method === 'HEAD') {
+      return res.status(200).end();
+    }
+    return res.status(200).send(asset.data);
+  } catch {
+    return next();
+  }
+});
 
 import { seoAdminRoutes, seoPublicRoutes } from './routes/seo.routes';
 import { getClientIndexHtmlTemplate, isCrawlerUserAgent, renderSeoHtmlForPath } from './services/seoRenderer.service';
@@ -587,13 +617,18 @@ const ensureDatabaseAndAdmin = async () => {
       });
     }
 
+    // Ensure UploadedAsset table exists and restore any DB-persisted uploads missing on disk
+    await ensureUploadedAssetTable();
+    await restoreUploadedAssetsFromDb();
+    backfillDiskUploadsToDb().catch(() => {});
+
     // Ensure default hero banner URL is valid (heal broken /uploads/ references back to default banner)
     const heroSetting = await prisma.adminSetting.findUnique({ where: { key: 'HERO_IMAGE_URL' } }).catch(() => null);
     if (!heroSetting) {
       await prisma.adminSetting.create({
         data: { key: 'HERO_IMAGE_URL', value: '/images/hero-banner.png', type: 'TEXT', group: 'CMS', label: 'Hero Banner Image URL' },
       }).catch(() => {});
-    } else if (heroSetting.value?.startsWith('/uploads/') && !doesUploadedAssetExist(heroSetting.value)) {
+    } else if (heroSetting.value?.startsWith('/uploads/') && !(await doesUploadedAssetExistEverywhere(heroSetting.value))) {
       console.log(`🔧 Healing missing uploaded hero banner (${heroSetting.value}) -> /images/hero-banner.png`);
       await prisma.adminSetting.update({
         where: { key: 'HERO_IMAGE_URL' },

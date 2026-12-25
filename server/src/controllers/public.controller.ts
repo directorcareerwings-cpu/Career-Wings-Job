@@ -1,5 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
-import { prisma, doesUploadedAssetExist } from '../lib/prisma';
+import { prisma } from '../lib/prisma';
+import {
+  doesUploadedAssetExistEverywhere,
+  resolveBrandLogoFallback,
+  resolveEffectiveCompanyLogo,
+  sanitizeCompaniesLogos,
+  sanitizeJobsCompanyLogos,
+} from '../lib/uploadedAssetStore';
 import { sendSuccess, sendPaginated } from '../lib/response';
 import { AppError } from '../lib/errors';
 import { getCached, setCached } from '../lib/memoryCache';
@@ -129,8 +136,9 @@ export const getFeaturedJobs = async (req: Request, res: Response, next: NextFun
       orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
       take: 8,
     });
-    setCached('public_featured_jobs_short', jobs, 45);
-    sendSuccess(res, jobs);
+    const sanitizedJobs = await sanitizeJobsCompanyLogos(jobs);
+    setCached('public_featured_jobs_short', sanitizedJobs, 45);
+    sendSuccess(res, sanitizedJobs);
   } catch (error) {
     next(error);
   }
@@ -239,8 +247,9 @@ export const getCompanies = async (req: Request, res: Response, next: NextFuncti
       enrichedCompanies = await attachCompanyJobCounts(companies);
     }
 
-    setCached(cacheKey, { companies: enrichedCompanies, total, page, limit }, 45);
-    sendPaginated(res, enrichedCompanies, total, page, limit);
+    const sanitizedCompanies = await sanitizeCompaniesLogos(enrichedCompanies);
+    setCached(cacheKey, { companies: sanitizedCompanies, total, page, limit }, 45);
+    sendPaginated(res, sanitizedCompanies, total, page, limit);
   } catch (error) {
     next(error);
   }
@@ -260,7 +269,7 @@ export const getTopCompanies = async (req: Request, res: Response, next: NextFun
       orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
       take: 8,
     });
-    const enrichedCompanies = await attachCompanyJobCounts(companies);
+    const enrichedCompanies = await sanitizeCompaniesLogos(await attachCompanyJobCounts(companies));
     setCached('public_top_companies', enrichedCompanies, 60);
     sendSuccess(res, enrichedCompanies);
   } catch (error) {
@@ -284,8 +293,10 @@ export const getCompanyBySlug = async (req: Request, res: Response, next: NextFu
       orderBy: { publishedAt: 'desc' },
     });
 
+    const resolvedLogo = await resolveEffectiveCompanyLogo(company);
     sendSuccess(res, {
       ...company,
+      logo: resolvedLogo.logo,
       totalJobs: jobs.length,
       jobs,
     });
@@ -316,7 +327,8 @@ export const getCompanyJobs = async (req: Request, res: Response, next: NextFunc
       prisma.job.count({ where }),
     ]);
 
-    sendPaginated(res, jobs, total, page, limit);
+    const sanitizedJobs = await sanitizeJobsCompanyLogos(jobs);
+    sendPaginated(res, sanitizedJobs, total, page, limit);
   } catch (error) {
     next(error);
   }
@@ -371,9 +383,10 @@ export const getCategoryBySlug = async (req: Request, res: Response, next: NextF
       prisma.job.count({ where: jobWhere }),
     ]);
 
+    const sanitizedJobs = await sanitizeJobsCompanyLogos(jobs);
     sendSuccess(res, {
       ...category,
-      jobs,
+      jobs: sanitizedJobs,
       totalJobs,
       _count: { jobs: totalJobs },
     });
@@ -458,9 +471,10 @@ export const getLocationBySlug = async (req: Request, res: Response, next: NextF
       prisma.job.count({ where: jobWhere }),
     ]);
 
+    const sanitizedJobs = await sanitizeJobsCompanyLogos(jobs);
     sendSuccess(res, {
       ...location,
-      jobs,
+      jobs: sanitizedJobs,
       totalJobs,
       _count: { jobs: totalJobs },
     });
@@ -531,29 +545,7 @@ export const getRobots = (req: Request, res: Response): void => {
 
 // ---- COOL PLACES TO WORK ----
 
-const BRAND_LOGO_MATCHERS: Array<[RegExp, string]> = [
-  [/axis/, '/images/brands/axis-bank.png'],
-  [/mahindra|mhindra/, '/images/brands/tech-mahindra.png'],
-  [/future|generali|generli/, '/images/brands/future-generali.png'],
-  [/iifl|infoline/, '/images/brands/iifl.png'],
-  [/wipro/, '/images/brands/wipro.png'],
-  [/tcs|tata\s*consultancy/, '/images/brands/tcs.png'],
-  [/hcl/, '/images/brands/hcl.png'],
-  [/hdfc/, '/images/brands/hdfc.png'],
-  [/infosys/, '/images/brands/infosys.png'],
-  [/capgemini/, '/images/brands/capgemini.png'],
-  [/kotak/, '/images/brands/kotak.png'],
-  [/ntt/, '/images/brands/ntt-data.png'],
-  [/lti|mindtree/, '/images/brands/ltimindtree.png'],
-  [/oil\s*india/, '/images/brands/oil-india.png'],
-];
-
-export const resolveCoolPlaceBrandFallback = (name?: string | null): string | null => {
-  const norm = (name || '').toLowerCase().trim();
-  if (!norm) return null;
-  const hit = BRAND_LOGO_MATCHERS.find(([regex]) => regex.test(norm));
-  return hit ? hit[1] : null;
-};
+export const resolveCoolPlaceBrandFallback = resolveBrandLogoFallback;
 
 export const healCoolPlaceLogos = async <T extends { id: string; name: string; logoUrl: string }>(
   logos: T[]
@@ -562,7 +554,7 @@ export const healCoolPlaceLogos = async <T extends { id: string; name: string; l
   for (const logo of logos) {
     const isMissingUpload =
       !logo.logoUrl ||
-      (logo.logoUrl.startsWith('/uploads/') && !doesUploadedAssetExist(logo.logoUrl));
+      (logo.logoUrl.startsWith('/uploads/') && !(await doesUploadedAssetExistEverywhere(logo.logoUrl)));
     if (isMissingUpload) {
       const fallbackUrl = resolveCoolPlaceBrandFallback(logo.name);
       if (fallbackUrl) {
@@ -642,13 +634,13 @@ export const getPublicSettings = async (req: Request, res: Response, next: NextF
       map[s.key] = s.value;
     });
 
-    if (map.HERO_IMAGE_URL && map.HERO_IMAGE_URL.startsWith('/uploads/') && !doesUploadedAssetExist(map.HERO_IMAGE_URL)) {
+    if (map.HERO_IMAGE_URL && map.HERO_IMAGE_URL.startsWith('/uploads/') && !(await doesUploadedAssetExistEverywhere(map.HERO_IMAGE_URL))) {
       map.HERO_IMAGE_URL = '/images/hero-banner.png';
       prisma.adminSetting
         .updateMany({ where: { key: 'HERO_IMAGE_URL' }, data: { value: '/images/hero-banner.png' } })
         .catch(() => {});
     }
-    if (map.SITE_LOGO_URL && map.SITE_LOGO_URL.startsWith('/uploads/') && !doesUploadedAssetExist(map.SITE_LOGO_URL)) {
+    if (map.SITE_LOGO_URL && map.SITE_LOGO_URL.startsWith('/uploads/') && !(await doesUploadedAssetExistEverywhere(map.SITE_LOGO_URL))) {
       map.SITE_LOGO_URL = '/images/logo.png';
       prisma.adminSetting
         .updateMany({ where: { key: 'SITE_LOGO_URL' }, data: { value: '/images/logo.png' } })

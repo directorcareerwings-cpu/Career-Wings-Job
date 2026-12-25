@@ -17,6 +17,7 @@ const email_service_1 = require("../services/email.service");
 const mysql_auto_init_1 = require("../lib/mysql-auto-init");
 const memoryCache_1 = require("../lib/memoryCache");
 const public_controller_1 = require("./public.controller");
+const uploadedAssetStore_1 = require("../lib/uploadedAssetStore");
 const fs_1 = __importDefault(require("fs"));
 const sharp_1 = __importDefault(require("sharp"));
 // ---- DASHBOARD ----
@@ -188,7 +189,16 @@ const getAdminEmployers = async (req, res, next) => {
             prisma_1.prisma.employer.count({ where: { deletedAt: null, isVerified: false } }),
             prisma_1.prisma.employer.count({ where: { deletedAt: null, isVerified: true } }),
         ]);
-        (0, response_1.sendPaginated)(res, employers, total, page, limit, 'Employers retrieved', {
+        const sanitizedEmployers = await Promise.all(employers.map(async (emp) => {
+            if (!emp.company)
+                return emp;
+            const resolved = await (0, uploadedAssetStore_1.resolveEffectiveCompanyLogo)(emp.company);
+            return {
+                ...emp,
+                company: { ...emp.company, logo: resolved.logo },
+            };
+        }));
+        (0, response_1.sendPaginated)(res, sanitizedEmployers, total, page, limit, 'Employers retrieved', {
             counts: {
                 all: totalAll,
                 pending: totalPending,
@@ -326,7 +336,8 @@ const getAdminJobs = async (req, res, next) => {
             featured: featuredCount,
             rejected: rejectedCount,
         };
-        (0, response_1.sendPaginated)(res, jobs, total, page, limit, 'Jobs loaded', { counts });
+        const sanitizedJobs = await (0, uploadedAssetStore_1.sanitizeJobsCompanyLogos)(jobs);
+        (0, response_1.sendPaginated)(res, sanitizedJobs, total, page, limit, 'Jobs loaded', { counts });
     }
     catch (error) {
         next(error);
@@ -1366,6 +1377,7 @@ const uploadCoolPlaceLogo = async (req, res, next) => {
             catch { }
         }
         const logoUrl = `/uploads/images/${req.file.filename}`;
+        await (0, uploadedAssetStore_1.persistUploadedFileToDb)(req.file.path, logoUrl, req.file.mimetype);
         (0, memoryCache_1.invalidateCache)('public_cool_places');
         (0, response_1.sendSuccess)(res, { logoUrl }, 'Logo uploaded');
     }
@@ -1379,6 +1391,7 @@ const uploadHeroImage = async (req, res, next) => {
         if (!req.file)
             throw new errors_1.AppError('No image file uploaded', 400);
         const imageUrl = `/uploads/images/${req.file.filename}`;
+        await (0, uploadedAssetStore_1.persistUploadedFileToDb)(req.file.path, imageUrl, req.file.mimetype);
         const setting = await prisma_1.prisma.adminSetting.upsert({
             where: { key: 'HERO_IMAGE_URL' },
             create: {
@@ -1405,6 +1418,7 @@ const uploadLogo = async (req, res, next) => {
         if (!req.file)
             throw new errors_1.AppError('No logo image file uploaded', 400);
         const logoUrl = `/uploads/images/${req.file.filename}`;
+        await (0, uploadedAssetStore_1.persistUploadedFileToDb)(req.file.path, logoUrl, req.file.mimetype);
         const setting = await prisma_1.prisma.adminSetting.upsert({
             where: { key: 'SITE_LOGO_URL' },
             create: {

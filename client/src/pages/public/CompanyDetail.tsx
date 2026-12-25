@@ -5,6 +5,7 @@ import Header from '@/components/layout/Header'
 import Footer from '@/components/layout/Footer'
 import { SEOMeta } from '@/components/seo/SEOMeta'
 import JobCard from '@/components/jobs/JobCard'
+import { CompanyLogo } from '@/components/ui/Avatar'
 import { Building2, MapPin, Globe, Mail, Phone, Users, Calendar, CheckCircle, Briefcase } from 'lucide-react'
 import { Company, Job } from '@/types'
 
@@ -107,13 +108,14 @@ export default function CompanyDetail() {
         {/* Company Header Card */}
         <div className="bg-white rounded-2xl border border-slate-100 p-6 sm:p-8 shadow-sm mb-8">
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
-            <div className="w-20 h-20 rounded-2xl bg-slate-100 flex items-center justify-center flex-shrink-0 border border-slate-200 overflow-hidden">
-              {company.logo ? (
-                <img src={company.logo} alt={company.name} className="w-full h-full object-contain p-2" />
-              ) : (
-                <Building2 className="w-10 h-10 text-slate-400" />
-              )}
-            </div>
+            <CompanyLogo
+              logo={company.logo}
+              name={company.name}
+              loading="eager"
+              className="w-20 h-20 rounded-2xl bg-white border border-slate-200 p-2"
+              fallbackClassName="w-20 h-20 rounded-2xl bg-slate-100 border border-slate-200 text-slate-400"
+              fallbackIcon={<Building2 className="w-10 h-10 text-slate-400" />}
+            />
 
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-3">

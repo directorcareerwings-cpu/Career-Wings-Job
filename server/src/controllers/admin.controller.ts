@@ -19,6 +19,7 @@ import {
 import { sanitizeMysqlDatetimes } from '../lib/mysql-auto-init';
 import { invalidateCache } from '../lib/memoryCache';
 import { healCoolPlaceLogos } from './public.controller';
+import { persistUploadedFileToDb, resolveEffectiveCompanyLogo, sanitizeJobsCompanyLogos } from '../lib/uploadedAssetStore';
 import fs from 'fs';
 import sharp from 'sharp';
 
@@ -200,7 +201,18 @@ export const getAdminEmployers = async (req: AuthenticatedRequest, res: Response
       prisma.employer.count({ where: { deletedAt: null, isVerified: true } }),
     ]);
 
-    sendPaginated(res, employers, total, page, limit, 'Employers retrieved', {
+    const sanitizedEmployers = await Promise.all(
+      employers.map(async (emp) => {
+        if (!emp.company) return emp;
+        const resolved = await resolveEffectiveCompanyLogo(emp.company);
+        return {
+          ...emp,
+          company: { ...emp.company, logo: resolved.logo },
+        };
+      })
+    );
+
+    sendPaginated(res, sanitizedEmployers, total, page, limit, 'Employers retrieved', {
       counts: {
         all: totalAll,
         pending: totalPending,
@@ -340,7 +352,8 @@ export const getAdminJobs = async (req: AuthenticatedRequest, res: Response, nex
       rejected: rejectedCount,
     };
 
-    sendPaginated(res, jobs, total, page, limit, 'Jobs loaded', { counts });
+    const sanitizedJobs = await sanitizeJobsCompanyLogos(jobs);
+    sendPaginated(res, sanitizedJobs, total, page, limit, 'Jobs loaded', { counts });
   } catch (error) { next(error); }
 };
 
@@ -1331,6 +1344,7 @@ export const uploadCoolPlaceLogo = async (req: AuthenticatedRequest, res: Respon
       } catch {}
     }
     const logoUrl = `/uploads/images/${req.file.filename}`;
+    await persistUploadedFileToDb(req.file.path, logoUrl, req.file.mimetype);
     invalidateCache('public_cool_places');
     sendSuccess(res, { logoUrl }, 'Logo uploaded');
   } catch (error) { next(error); }
@@ -1340,6 +1354,7 @@ export const uploadHeroImage = async (req: AuthenticatedRequest, res: Response, 
   try {
     if (!req.file) throw new AppError('No image file uploaded', 400);
     const imageUrl = `/uploads/images/${req.file.filename}`;
+    await persistUploadedFileToDb(req.file.path, imageUrl, req.file.mimetype);
 
     const setting = await prisma.adminSetting.upsert({
       where: { key: 'HERO_IMAGE_URL' },
@@ -1364,6 +1379,7 @@ export const uploadLogo = async (req: AuthenticatedRequest, res: Response, next:
   try {
     if (!req.file) throw new AppError('No logo image file uploaded', 400);
     const logoUrl = `/uploads/images/${req.file.filename}`;
+    await persistUploadedFileToDb(req.file.path, logoUrl, req.file.mimetype);
 
     const setting = await prisma.adminSetting.upsert({
       where: { key: 'SITE_LOGO_URL' },

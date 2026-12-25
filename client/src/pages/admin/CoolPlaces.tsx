@@ -8,6 +8,7 @@ import {
   ToggleLeft, ToggleRight, X, Save, GripVertical, Image,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { CompanyLogo } from '@/components/ui/Avatar'
 import toast from 'react-hot-toast'
 
 interface CoolPlaceLogo {
@@ -126,19 +127,14 @@ export default function AdminCoolPlaces() {
           <p className="text-xs font-bold text-amber-700 uppercase tracking-wider mb-3 text-center">Preview — Homepage Ticker</p>
           <div className="flex gap-3 overflow-hidden">
             {logos.filter((l) => l.isActive).slice(0, 6).map((logo) => (
-              <div
+              <CompanyLogo
                 key={logo.id}
-                className="flex items-center justify-center bg-white rounded-xl border border-gray-100 shadow-xs px-4 py-2.5 w-[164px] h-[72px] shrink-0"
-              >
-                <div className="w-[124px] h-[40px] flex items-center justify-center overflow-hidden">
-                  <img
-                    src={logo.logoUrl}
-                    alt={logo.name}
-                    className="w-full h-full object-contain"
-                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
-                  />
-                </div>
-              </div>
+                logo={logo.logoUrl}
+                name={logo.name}
+                className="w-[164px] h-[72px] rounded-xl border border-gray-100 bg-white shadow-xs px-4 py-2.5"
+                fallbackClassName="w-[164px] h-[72px] rounded-xl border border-gray-100 bg-white text-slate-600 text-xs font-bold px-3 text-center"
+                fallbackText={logo.name}
+              />
             ))}
             {logos.filter((l) => l.isActive).length === 0 && (
               <p className="text-sm text-amber-600 italic mx-auto">No active logos yet — add your first company below.</p>
@@ -177,14 +173,12 @@ export default function AdminCoolPlaces() {
               <span className="text-slate-400 font-mono text-xs">{idx + 1}</span>
 
               <div className="flex items-center gap-3 min-w-0">
-                <div className="flex items-center justify-center w-14 h-10 rounded-lg bg-gray-50 border border-gray-100 shrink-0">
-                  <img
-                    src={logo.logoUrl}
-                    alt={logo.name}
-                    className="max-h-7 max-w-[52px] w-auto object-contain"
-                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
-                  />
-                </div>
+                <CompanyLogo
+                  logo={logo.logoUrl}
+                  name={logo.name}
+                  className="w-14 h-10 rounded-lg bg-white border border-gray-100 p-1"
+                  fallbackClassName="w-14 h-10 rounded-lg bg-gray-100 border border-gray-200 text-slate-600 text-[11px] font-bold"
+                />
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-900 truncate">{logo.name}</p>
                   <p className="text-xs text-slate-400 truncate max-w-[200px]">{logo.logoUrl}</p>
@@ -268,14 +262,13 @@ export default function AdminCoolPlaces() {
                     placeholder="https://... or upload below"
                   />
                   {form.logoUrl && (
-                    <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-gray-50 border border-gray-200 shrink-0">
-                      <img
-                        src={form.logoUrl}
-                        alt="preview"
-                        className="max-h-7 max-w-[38px] object-contain"
-                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
-                      />
-                    </div>
+                    <CompanyLogo
+                      logo={form.logoUrl}
+                      name={form.name || 'Logo'}
+                      loading="eager"
+                      className="w-11 h-11 rounded-xl bg-white border border-gray-200 p-1"
+                      fallbackClassName="w-11 h-11 rounded-xl bg-gray-100 border border-gray-200 text-slate-500 text-xs font-bold"
+                    />
                   )}
                 </div>
                 <div className="flex items-center gap-2">

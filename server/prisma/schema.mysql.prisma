@@ -1070,3 +1070,21 @@ model BlogPost {
   @@index([createdAt])
 }
 
+// ========================================
+// PERSISTENT UPLOADED ASSETS (SURVIVES REDEPLOYS)
+// ========================================
+
+model UploadedAsset {
+  id        String   @id @default(cuid())
+  urlPath   String   @unique
+  folder    String
+  filename  String
+  mimeType  String
+  size      Int      @default(0)
+  data      Bytes    @db.LongBlob
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([folder, filename])
+}
+

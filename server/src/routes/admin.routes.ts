@@ -77,6 +77,7 @@ import { prisma } from '../lib/prisma';
 import { sendSuccess, sendPaginated } from '../lib/response';
 import { AppError } from '../lib/errors';
 import { imageUpload, heroImageUpload, companyLogoUpload, spreadsheetUpload } from '../middleware/upload';
+import { persistUploadedFileToDb, resolveEffectiveCompanyLogo } from '../lib/uploadedAssetStore';
 import {
   getTargetFieldsHandler,
   downloadTemplateHandler,
@@ -514,7 +515,18 @@ router.get('/companies', async (req: Request, res: Response, next: NextFunction)
       }),
       prisma.company.count({ where }),
     ]);
-    sendPaginated(res, companies, total, page, limit);
+    const sanitizedCompanies = await Promise.all(
+      companies.map(async (c) => {
+        const resolved = await resolveEffectiveCompanyLogo(c);
+        return {
+          ...c,
+          logo: resolved.logo,
+          logoMissing: resolved.logoMissing,
+          originalLogo: c.logo,
+        };
+      })
+    );
+    sendPaginated(res, sanitizedCompanies, total, page, limit);
   } catch (error) { next(error); }
 });
 
@@ -554,7 +566,13 @@ router.get('/companies/:id', async (req: Request, res: Response, next: NextFunct
       },
     });
     if (!company) throw new AppError('Company not found', 404);
-    sendSuccess(res, company);
+    const resolved = await resolveEffectiveCompanyLogo(company);
+    sendSuccess(res, {
+      ...company,
+      logo: resolved.logo,
+      logoMissing: resolved.logoMissing,
+      originalLogo: company.logo,
+    });
   } catch (error) { next(error); }
 });
 
@@ -620,6 +638,8 @@ router.post('/companies', async (req: Request, res: Response, next: NextFunction
 
     invalidateCache('public_companies');
     invalidateCache('public_top_companies');
+    invalidateCache('public_featured_jobs');
+    invalidateCache('public_jobs');
     invalidateCache('public_stats');
     invalidateCache('seo_html:');
     sendSuccess(res, company, 'Company created successfully', 201);
@@ -693,6 +713,8 @@ router.put('/companies/:id', async (req: Request, res: Response, next: NextFunct
     sendSuccess(res, updated, 'Company updated successfully');
     invalidateCache('public_companies');
     invalidateCache('public_top_companies');
+    invalidateCache('public_featured_jobs');
+    invalidateCache('public_jobs');
     invalidateCache('seo_html:');
   } catch (error) { next(error); }
 });
@@ -708,6 +730,8 @@ router.put('/companies/:id/verify', async (req: Request, res: Response, next: Ne
     sendSuccess(res, updated, `Company verification ${updated.isVerified ? 'enabled' : 'disabled'}`);
     invalidateCache('public_companies');
     invalidateCache('public_top_companies');
+    invalidateCache('public_featured_jobs');
+    invalidateCache('public_jobs');
   } catch (error) { next(error); }
 });
 
@@ -749,17 +773,20 @@ router.delete('/companies/:id', async (req: Request, res: Response, next: NextFu
     sendSuccess(res, null, 'Company deleted successfully');
     invalidateCache('public_companies');
     invalidateCache('public_top_companies');
+    invalidateCache('public_featured_jobs');
+    invalidateCache('public_jobs');
     invalidateCache('public_stats');
     invalidateCache('seo_html:');
   } catch (error) { next(error); }
 });
 
 router.post('/companies/upload-logo', (req: Request, res: Response, next: NextFunction) => {
-  companyLogoUpload(req, res, (err) => {
+  companyLogoUpload(req, res, async (err) => {
     if (err) return next(err);
     const file = req.file || ((req as any).files && (req as any).files[0]);
     if (!file) return next(new AppError('No logo file provided', 400));
     const logoUrl = `/uploads/images/${file.filename}`;
+    await persistUploadedFileToDb(file.path, logoUrl, file.mimetype);
     sendSuccess(res, { url: logoUrl }, 'Company logo uploaded');
   });
 });

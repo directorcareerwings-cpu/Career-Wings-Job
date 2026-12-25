@@ -4,6 +4,7 @@ import { candidateAPI } from '@/lib/api'
 import CandidateLayout from '@/components/layout/CandidateLayout'
 import { SEOMeta } from '@/components/seo/SEOMeta'
 import { Briefcase, Building2, MapPin, Calendar, Clock, ExternalLink } from 'lucide-react'
+import { CompanyLogo } from '@/components/ui/Avatar'
 import { Application } from '@/types'
 
 export default function CandidateApplications() {
@@ -71,13 +72,13 @@ export default function CandidateApplications() {
                 className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm hover:border-slate-200 transition flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
               >
                 <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center flex-shrink-0">
-                    {app.job?.company?.logo ? (
-                      <img src={app.job.company.logo} alt="" className="w-full h-full object-contain p-2" />
-                    ) : (
-                      <Building2 className="w-6 h-6 text-slate-400" />
-                    )}
-                  </div>
+                  <CompanyLogo
+                    logo={app.job?.company?.logo}
+                    name={app.job?.company?.name || 'Company'}
+                    className="w-12 h-12 rounded-xl bg-white border border-slate-100 p-1.5"
+                    fallbackClassName="w-12 h-12 rounded-xl bg-slate-50 border border-slate-100 text-slate-400"
+                    fallbackIcon={<Building2 className="w-6 h-6 text-slate-400" />}
+                  />
 
                   <div>
                     <h3 className="font-bold text-slate-900 text-base">

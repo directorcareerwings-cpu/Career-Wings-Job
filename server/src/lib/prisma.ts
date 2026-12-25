@@ -138,15 +138,11 @@ export function getPersistentUploadsDir() {
 }
 
 /**
- * Verify whether an uploaded `/uploads/...` URL points to an actual file in any upload directory
+ * Return all candidate root upload directories on disk
  */
-export function doesUploadedAssetExist(assetUrl?: string | null): boolean {
-  if (!assetUrl || !assetUrl.startsWith('/uploads/')) return false;
-  const relPath = decodeURIComponent(assetUrl.replace(/^\/uploads\//, '').split('?')[0]);
-  if (!relPath || relPath.includes('..')) return false;
-
+export function getAllUploadRoots(): string[] {
   const persistentUploads = getPersistentUploadsDir();
-  const candidateRoots = [
+  const candidates = [
     persistentUploads.root,
     path.join(process.cwd(), process.env.UPLOAD_DIR || 'uploads'),
     path.join(process.cwd(), 'server', 'uploads'),
@@ -154,8 +150,29 @@ export function doesUploadedAssetExist(assetUrl?: string | null): boolean {
     path.resolve(__dirname, '../../uploads'),
     path.resolve(__dirname, '../../server/uploads'),
   ];
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const dir of candidates) {
+    const resolved = path.resolve(dir);
+    if (!seen.has(resolved)) {
+      seen.add(resolved);
+      unique.push(dir);
+    }
+  }
+  return unique;
+}
 
-  for (const rootDir of candidateRoots) {
+/**
+ * Verify whether an uploaded `/uploads/...` URL points to an actual file in any upload directory
+ */
+export function doesUploadedAssetExist(assetUrl?: string | null): boolean {
+  if (!assetUrl) return false;
+  const trimmed = assetUrl.trim().replace(/^uploads\//, '/uploads/');
+  if (!trimmed.startsWith('/uploads/')) return false;
+  const relPath = decodeURIComponent(trimmed.replace(/^\/uploads\//, '').split('?')[0]);
+  if (!relPath || relPath.includes('..')) return false;
+
+  for (const rootDir of getAllUploadRoots()) {
     const resolvedRoot = path.resolve(rootDir);
     const resolvedFile = path.resolve(rootDir, relPath);
     if (resolvedFile.startsWith(resolvedRoot) && fs.existsSync(resolvedFile)) {

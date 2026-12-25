@@ -2,7 +2,13 @@ import { Response, NextFunction } from 'express';
 import path from 'path';
 import fs from 'fs';
 import slugify from 'slugify';
-import { prisma } from '../lib/prisma';
+import { prisma, getAllUploadRoots } from '../lib/prisma';
+import {
+  persistUploadedFileToDb,
+  deleteUploadedAssetFromDb,
+  getUploadedAssetFromDb,
+  resolveEffectiveCompanyLogo,
+} from '../lib/uploadedAssetStore';
 import { sendSuccess, sendPaginated } from '../lib/response';
 import { AppError } from '../lib/errors';
 import { AuthenticatedRequest } from '../middleware/auth';
@@ -184,6 +190,7 @@ export const uploadPhoto = async (req: AuthenticatedRequest, res: Response, next
     if (!file) throw new AppError('No image file provided. Please choose a photo under 5 MB.', 400);
 
     const imageUrl = `/uploads/images/${file.filename}`;
+    await persistUploadedFileToDb(file.path, imageUrl, file.mimetype);
     await prisma.candidate.update({
       where: { userId: req.user!.id },
       data: { profilePhoto: imageUrl },
@@ -342,11 +349,16 @@ export const uploadResume = async (req: AuthenticatedRequest, res: Response, nex
 
     // Delete old resume if exists
     if (candidate.resumeFile) {
-      const oldPath = path.join(process.cwd(), candidate.resumeFile.replace('/uploads/', 'uploads/'));
-      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      const rel = candidate.resumeFile.replace(/^\/uploads\//, '');
+      for (const rootDir of getAllUploadRoots()) {
+        const oldPath = path.join(rootDir, rel);
+        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      }
+      await deleteUploadedAssetFromDb(candidate.resumeFile);
     }
 
     const resumePath = `/uploads/resumes/${req.file.filename}`;
+    await persistUploadedFileToDb(req.file.path, resumePath, req.file.mimetype);
     await prisma.candidate.update({
       where: { userId: req.user!.id },
       data: { resumeFile: resumePath, resumeFileName: req.file.originalname, resumeUpdatedAt: new Date() },
@@ -361,10 +373,24 @@ export const downloadResume = async (req: AuthenticatedRequest, res: Response, n
     const candidate = await prisma.candidate.findUnique({ where: { userId: req.user!.id } });
     if (!candidate || !candidate.resumeFile) throw new AppError('No resume found', 404);
 
-    const filePath = path.join(process.cwd(), candidate.resumeFile.replace('/uploads/', 'uploads/'));
-    if (!fs.existsSync(filePath)) throw new AppError('Resume file not found on server', 404);
+    const rel = candidate.resumeFile.replace(/^\/uploads\//, '');
+    for (const rootDir of getAllUploadRoots()) {
+      const filePath = path.join(rootDir, rel);
+      if (fs.existsSync(filePath)) {
+        res.download(filePath, candidate.resumeFileName || 'resume.pdf');
+        return;
+      }
+    }
 
-    res.download(filePath, candidate.resumeFileName || 'resume.pdf');
+    const asset = await getUploadedAssetFromDb(candidate.resumeFile);
+    if (asset) {
+      res.setHeader('Content-Type', asset.mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(candidate.resumeFileName || asset.filename || 'resume.pdf')}"`);
+      res.status(200).send(asset.data);
+      return;
+    }
+
+    throw new AppError('Resume file not found on server', 404);
   } catch (error) { next(error); }
 };
 
@@ -374,8 +400,12 @@ export const deleteResume = async (req: AuthenticatedRequest, res: Response, nex
     if (!candidate) throw new AppError('Profile not found', 404);
 
     if (candidate.resumeFile) {
-      const filePath = path.join(process.cwd(), candidate.resumeFile.replace('/uploads/', 'uploads/'));
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      const rel = candidate.resumeFile.replace(/^\/uploads\//, '');
+      for (const rootDir of getAllUploadRoots()) {
+        const filePath = path.join(rootDir, rel);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
+      await deleteUploadedAssetFromDb(candidate.resumeFile);
     }
 
     await prisma.candidate.update({
@@ -514,7 +544,21 @@ export const getApplications = async (req: AuthenticatedRequest, res: Response, 
       prisma.application.count({ where }),
     ]);
 
-    sendPaginated(res, applications, total, page, limit);
+    const sanitizedApplications = await Promise.all(
+      applications.map(async (app) => {
+        if (!app.job?.company) return app;
+        const resolved = await resolveEffectiveCompanyLogo(app.job.company);
+        return {
+          ...app,
+          job: {
+            ...app.job,
+            company: { ...app.job.company, logo: resolved.logo },
+          },
+        };
+      })
+    );
+
+    sendPaginated(res, sanitizedApplications, total, page, limit);
   } catch (error) { next(error); }
 };
 

@@ -44,6 +44,7 @@ const prisma_1 = require("../lib/prisma");
 const response_1 = require("../lib/response");
 const errors_1 = require("../lib/errors");
 const upload_1 = require("../middleware/upload");
+const uploadedAssetStore_1 = require("../lib/uploadedAssetStore");
 const adminImport_controller_1 = require("../controllers/adminImport.controller");
 const slugify_1 = __importDefault(require("slugify"));
 const auth_service_1 = require("../services/auth.service");
@@ -436,7 +437,16 @@ router.get('/companies', async (req, res, next) => {
             }),
             prisma_1.prisma.company.count({ where }),
         ]);
-        (0, response_1.sendPaginated)(res, companies, total, page, limit);
+        const sanitizedCompanies = await Promise.all(companies.map(async (c) => {
+            const resolved = await (0, uploadedAssetStore_1.resolveEffectiveCompanyLogo)(c);
+            return {
+                ...c,
+                logo: resolved.logo,
+                logoMissing: resolved.logoMissing,
+                originalLogo: c.logo,
+            };
+        }));
+        (0, response_1.sendPaginated)(res, sanitizedCompanies, total, page, limit);
     }
     catch (error) {
         next(error);
@@ -479,7 +489,13 @@ router.get('/companies/:id', async (req, res, next) => {
         });
         if (!company)
             throw new errors_1.AppError('Company not found', 404);
-        (0, response_1.sendSuccess)(res, company);
+        const resolved = await (0, uploadedAssetStore_1.resolveEffectiveCompanyLogo)(company);
+        (0, response_1.sendSuccess)(res, {
+            ...company,
+            logo: resolved.logo,
+            logoMissing: resolved.logoMissing,
+            originalLogo: company.logo,
+        });
     }
     catch (error) {
         next(error);
@@ -525,6 +541,8 @@ router.post('/companies', async (req, res, next) => {
         });
         (0, memoryCache_1.invalidateCache)('public_companies');
         (0, memoryCache_1.invalidateCache)('public_top_companies');
+        (0, memoryCache_1.invalidateCache)('public_featured_jobs');
+        (0, memoryCache_1.invalidateCache)('public_jobs');
         (0, memoryCache_1.invalidateCache)('public_stats');
         (0, memoryCache_1.invalidateCache)('seo_html:');
         (0, response_1.sendSuccess)(res, company, 'Company created successfully', 201);
@@ -581,6 +599,8 @@ router.put('/companies/:id', async (req, res, next) => {
         (0, response_1.sendSuccess)(res, updated, 'Company updated successfully');
         (0, memoryCache_1.invalidateCache)('public_companies');
         (0, memoryCache_1.invalidateCache)('public_top_companies');
+        (0, memoryCache_1.invalidateCache)('public_featured_jobs');
+        (0, memoryCache_1.invalidateCache)('public_jobs');
         (0, memoryCache_1.invalidateCache)('seo_html:');
     }
     catch (error) {
@@ -599,6 +619,8 @@ router.put('/companies/:id/verify', async (req, res, next) => {
         (0, response_1.sendSuccess)(res, updated, `Company verification ${updated.isVerified ? 'enabled' : 'disabled'}`);
         (0, memoryCache_1.invalidateCache)('public_companies');
         (0, memoryCache_1.invalidateCache)('public_top_companies');
+        (0, memoryCache_1.invalidateCache)('public_featured_jobs');
+        (0, memoryCache_1.invalidateCache)('public_jobs');
     }
     catch (error) {
         next(error);
@@ -644,6 +666,8 @@ router.delete('/companies/:id', async (req, res, next) => {
         (0, response_1.sendSuccess)(res, null, 'Company deleted successfully');
         (0, memoryCache_1.invalidateCache)('public_companies');
         (0, memoryCache_1.invalidateCache)('public_top_companies');
+        (0, memoryCache_1.invalidateCache)('public_featured_jobs');
+        (0, memoryCache_1.invalidateCache)('public_jobs');
         (0, memoryCache_1.invalidateCache)('public_stats');
         (0, memoryCache_1.invalidateCache)('seo_html:');
     }
@@ -652,13 +676,14 @@ router.delete('/companies/:id', async (req, res, next) => {
     }
 });
 router.post('/companies/upload-logo', (req, res, next) => {
-    (0, upload_1.companyLogoUpload)(req, res, (err) => {
+    (0, upload_1.companyLogoUpload)(req, res, async (err) => {
         if (err)
             return next(err);
         const file = req.file || (req.files && req.files[0]);
         if (!file)
             return next(new errors_1.AppError('No logo file provided', 400));
         const logoUrl = `/uploads/images/${file.filename}`;
+        await (0, uploadedAssetStore_1.persistUploadedFileToDb)(file.path, logoUrl, file.mimetype);
         (0, response_1.sendSuccess)(res, { url: logoUrl }, 'Company logo uploaded');
     });
 });

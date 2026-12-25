@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { cn } from '@/lib/utils'
+import { CompanyLogo } from '@/components/ui/Avatar'
 import { formatDistanceToNow, format } from 'date-fns'
 
 interface EmployerInfo {
@@ -340,17 +341,13 @@ export default function CandidateNetworkingChat() {
                       )}
                     >
                       <div className="relative shrink-0 mt-0.5">
-                        {logo ? (
-                          <img
-                            src={logo}
-                            alt={companyName}
-                            className="w-10 h-10 rounded-full object-cover border border-slate-200"
-                          />
-                        ) : (
-                          <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-100 to-indigo-100 text-blue-700 font-bold text-xs flex items-center justify-center border border-blue-200">
-                            {companyName.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
+                        <CompanyLogo
+                          logo={logo}
+                          name={companyName}
+                          fallbackText={companyName.slice(0, 2).toUpperCase()}
+                          className="w-10 h-10 rounded-full border border-slate-200 bg-white p-0.5"
+                          fallbackClassName="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-100 to-indigo-100 text-blue-700 font-bold text-xs border border-blue-200"
+                        />
                         <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white absolute bottom-0 right-0" />
                       </div>
 
@@ -392,17 +389,13 @@ export default function CandidateNetworkingChat() {
                 <div className="p-4 border-b border-slate-200/80 bg-white flex items-center justify-between shadow-2xs">
                   <div className="flex items-center gap-3">
                     <div className="relative">
-                      {activeConversation.employer?.company?.logo ? (
-                        <img
-                          src={activeConversation.employer.company.logo}
-                          alt={activeConversation.employer.company.name || ''}
-                          className="w-11 h-11 rounded-full object-cover border border-slate-200"
-                        />
-                      ) : (
-                        <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-blue-100 to-indigo-100 text-blue-700 font-bold text-sm flex items-center justify-center border border-blue-200">
-                          {getEmployerDisplayName(activeConversation).slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
+                      <CompanyLogo
+                        logo={activeConversation.employer?.company?.logo}
+                        name={getEmployerDisplayName(activeConversation)}
+                        fallbackText={getEmployerDisplayName(activeConversation).slice(0, 2).toUpperCase()}
+                        className="w-11 h-11 rounded-full border border-slate-200 bg-white p-0.5"
+                        fallbackClassName="w-11 h-11 rounded-full bg-gradient-to-tr from-blue-100 to-indigo-100 text-blue-700 font-bold text-sm border border-blue-200"
+                      />
                       <span className="w-3 h-3 rounded-full bg-emerald-500 border-2 border-white absolute bottom-0 right-0" />
                     </div>
                     <div>
@@ -518,17 +511,13 @@ export default function CandidateNetworkingChat() {
                           {!isMe && (
                             <div className="w-8 h-8 rounded-full shrink-0 mt-1">
                               {showAvatar ? (
-                                activeConversation.employer?.company?.logo ? (
-                                  <img
-                                    src={activeConversation.employer.company.logo}
-                                    alt="Employer"
-                                    className="w-8 h-8 rounded-full object-cover border border-slate-200"
-                                  />
-                                ) : (
-                                  <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold text-[10px] flex items-center justify-center">
-                                    {getEmployerDisplayName(activeConversation).slice(0, 2).toUpperCase()}
-                                  </div>
-                                )
+                                <CompanyLogo
+                                  logo={activeConversation.employer?.company?.logo}
+                                  name={getEmployerDisplayName(activeConversation)}
+                                  fallbackText={getEmployerDisplayName(activeConversation).slice(0, 2).toUpperCase()}
+                                  className="w-8 h-8 rounded-full border border-slate-200 bg-white p-0.5"
+                                  fallbackClassName="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold text-[10px]"
+                                />
                               ) : (
                                 <div className="w-8 h-8" />
                               )}

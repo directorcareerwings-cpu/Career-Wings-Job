@@ -17,6 +17,7 @@ const email_service_1 = require("../services/email.service");
 const pdfGenerator_1 = require("../lib/pdfGenerator");
 const seo_service_1 = require("../services/seo.service");
 const memoryCache_1 = require("../lib/memoryCache");
+const uploadedAssetStore_1 = require("../lib/uploadedAssetStore");
 // ---- COMPANY PROFILE ----
 const getCompanyProfile = async (req, res, next) => {
     try {
@@ -26,6 +27,10 @@ const getCompanyProfile = async (req, res, next) => {
         });
         if (!employer)
             throw new errors_1.AppError('Employer profile not found', 404);
+        if (employer.company) {
+            const resolved = await (0, uploadedAssetStore_1.resolveEffectiveCompanyLogo)(employer.company);
+            employer.company = { ...employer.company, logo: resolved.logo };
+        }
         (0, response_1.sendSuccess)(res, employer);
     }
     catch (error) {
@@ -101,6 +106,7 @@ const uploadCompanyLogo = async (req, res, next) => {
         if (!employer)
             throw new errors_1.AppError('Employer not found', 404);
         const logoUrl = `/uploads/images/${file.filename}`;
+        await (0, uploadedAssetStore_1.persistUploadedFileToDb)(file.path, logoUrl, file.mimetype);
         if (!employer.companyId) {
             const company = await prisma_1.prisma.company.create({
                 data: {
@@ -122,6 +128,9 @@ const uploadCompanyLogo = async (req, res, next) => {
         }
         (0, memoryCache_1.invalidateCache)('public_companies');
         (0, memoryCache_1.invalidateCache)('public_top_companies');
+        (0, memoryCache_1.invalidateCache)('public_featured_jobs');
+        (0, memoryCache_1.invalidateCache)('public_jobs');
+        (0, memoryCache_1.invalidateCache)('seo_html:');
         (0, response_1.sendSuccess)(res, { logo: logoUrl }, 'Company logo uploaded successfully (Max 2 MB)');
     }
     catch (error) {

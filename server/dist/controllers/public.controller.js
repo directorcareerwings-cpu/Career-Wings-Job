@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getPublicEducationMaster = exports.getPublicSettings = exports.getPublicCoolPlaces = exports.healCoolPlaceLogos = exports.resolveCoolPlaceBrandFallback = exports.getRobots = exports.getSitemap = exports.getLocationBySlug = exports.getLocations = exports.getCategoryBySlug = exports.getCategories = exports.getCompanyJobs = exports.getCompanyBySlug = exports.getTopCompanies = exports.getCompanies = exports.getFeaturedJobs = exports.getPublicPackages = exports.getStats = void 0;
 const prisma_1 = require("../lib/prisma");
+const uploadedAssetStore_1 = require("../lib/uploadedAssetStore");
 const response_1 = require("../lib/response");
 const errors_1 = require("../lib/errors");
 const memoryCache_1 = require("../lib/memoryCache");
@@ -120,8 +121,9 @@ const getFeaturedJobs = async (req, res, next) => {
             orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
             take: 8,
         });
-        (0, memoryCache_1.setCached)('public_featured_jobs_short', jobs, 45);
-        (0, response_1.sendSuccess)(res, jobs);
+        const sanitizedJobs = await (0, uploadedAssetStore_1.sanitizeJobsCompanyLogos)(jobs);
+        (0, memoryCache_1.setCached)('public_featured_jobs_short', sanitizedJobs, 45);
+        (0, response_1.sendSuccess)(res, sanitizedJobs);
     }
     catch (error) {
         next(error);
@@ -220,8 +222,9 @@ const getCompanies = async (req, res, next) => {
             total = count;
             enrichedCompanies = await attachCompanyJobCounts(companies);
         }
-        (0, memoryCache_1.setCached)(cacheKey, { companies: enrichedCompanies, total, page, limit }, 45);
-        (0, response_1.sendPaginated)(res, enrichedCompanies, total, page, limit);
+        const sanitizedCompanies = await (0, uploadedAssetStore_1.sanitizeCompaniesLogos)(enrichedCompanies);
+        (0, memoryCache_1.setCached)(cacheKey, { companies: sanitizedCompanies, total, page, limit }, 45);
+        (0, response_1.sendPaginated)(res, sanitizedCompanies, total, page, limit);
     }
     catch (error) {
         next(error);
@@ -241,7 +244,7 @@ const getTopCompanies = async (req, res, next) => {
             orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
             take: 8,
         });
-        const enrichedCompanies = await attachCompanyJobCounts(companies);
+        const enrichedCompanies = await (0, uploadedAssetStore_1.sanitizeCompaniesLogos)(await attachCompanyJobCounts(companies));
         (0, memoryCache_1.setCached)('public_top_companies', enrichedCompanies, 60);
         (0, response_1.sendSuccess)(res, enrichedCompanies);
     }
@@ -263,8 +266,10 @@ const getCompanyBySlug = async (req, res, next) => {
             include: { location: true, category: true },
             orderBy: { publishedAt: 'desc' },
         });
+        const resolvedLogo = await (0, uploadedAssetStore_1.resolveEffectiveCompanyLogo)(company);
         (0, response_1.sendSuccess)(res, {
             ...company,
+            logo: resolvedLogo.logo,
             totalJobs: jobs.length,
             jobs,
         });
@@ -293,7 +298,8 @@ const getCompanyJobs = async (req, res, next) => {
             }),
             prisma_1.prisma.job.count({ where }),
         ]);
-        (0, response_1.sendPaginated)(res, jobs, total, page, limit);
+        const sanitizedJobs = await (0, uploadedAssetStore_1.sanitizeJobsCompanyLogos)(jobs);
+        (0, response_1.sendPaginated)(res, sanitizedJobs, total, page, limit);
     }
     catch (error) {
         next(error);
@@ -347,9 +353,10 @@ const getCategoryBySlug = async (req, res, next) => {
             }),
             prisma_1.prisma.job.count({ where: jobWhere }),
         ]);
+        const sanitizedJobs = await (0, uploadedAssetStore_1.sanitizeJobsCompanyLogos)(jobs);
         (0, response_1.sendSuccess)(res, {
             ...category,
-            jobs,
+            jobs: sanitizedJobs,
             totalJobs,
             _count: { jobs: totalJobs },
         });
@@ -429,9 +436,10 @@ const getLocationBySlug = async (req, res, next) => {
             }),
             prisma_1.prisma.job.count({ where: jobWhere }),
         ]);
+        const sanitizedJobs = await (0, uploadedAssetStore_1.sanitizeJobsCompanyLogos)(jobs);
         (0, response_1.sendSuccess)(res, {
             ...location,
-            jobs,
+            jobs: sanitizedJobs,
             totalJobs,
             _count: { jobs: totalJobs },
         });
@@ -495,35 +503,12 @@ const getRobots = (req, res) => {
 };
 exports.getRobots = getRobots;
 // ---- COOL PLACES TO WORK ----
-const BRAND_LOGO_MATCHERS = [
-    [/axis/, '/images/brands/axis-bank.png'],
-    [/mahindra|mhindra/, '/images/brands/tech-mahindra.png'],
-    [/future|generali|generli/, '/images/brands/future-generali.png'],
-    [/iifl|infoline/, '/images/brands/iifl.png'],
-    [/wipro/, '/images/brands/wipro.png'],
-    [/tcs|tata\s*consultancy/, '/images/brands/tcs.png'],
-    [/hcl/, '/images/brands/hcl.png'],
-    [/hdfc/, '/images/brands/hdfc.png'],
-    [/infosys/, '/images/brands/infosys.png'],
-    [/capgemini/, '/images/brands/capgemini.png'],
-    [/kotak/, '/images/brands/kotak.png'],
-    [/ntt/, '/images/brands/ntt-data.png'],
-    [/lti|mindtree/, '/images/brands/ltimindtree.png'],
-    [/oil\s*india/, '/images/brands/oil-india.png'],
-];
-const resolveCoolPlaceBrandFallback = (name) => {
-    const norm = (name || '').toLowerCase().trim();
-    if (!norm)
-        return null;
-    const hit = BRAND_LOGO_MATCHERS.find(([regex]) => regex.test(norm));
-    return hit ? hit[1] : null;
-};
-exports.resolveCoolPlaceBrandFallback = resolveCoolPlaceBrandFallback;
+exports.resolveCoolPlaceBrandFallback = uploadedAssetStore_1.resolveBrandLogoFallback;
 const healCoolPlaceLogos = async (logos) => {
     const healed = [];
     for (const logo of logos) {
         const isMissingUpload = !logo.logoUrl ||
-            (logo.logoUrl.startsWith('/uploads/') && !(0, prisma_1.doesUploadedAssetExist)(logo.logoUrl));
+            (logo.logoUrl.startsWith('/uploads/') && !(await (0, uploadedAssetStore_1.doesUploadedAssetExistEverywhere)(logo.logoUrl)));
         if (isMissingUpload) {
             const fallbackUrl = (0, exports.resolveCoolPlaceBrandFallback)(logo.name);
             if (fallbackUrl) {
@@ -599,13 +584,13 @@ const getPublicSettings = async (req, res, next) => {
         settings.forEach((s) => {
             map[s.key] = s.value;
         });
-        if (map.HERO_IMAGE_URL && map.HERO_IMAGE_URL.startsWith('/uploads/') && !(0, prisma_1.doesUploadedAssetExist)(map.HERO_IMAGE_URL)) {
+        if (map.HERO_IMAGE_URL && map.HERO_IMAGE_URL.startsWith('/uploads/') && !(await (0, uploadedAssetStore_1.doesUploadedAssetExistEverywhere)(map.HERO_IMAGE_URL))) {
             map.HERO_IMAGE_URL = '/images/hero-banner.png';
             prisma_1.prisma.adminSetting
                 .updateMany({ where: { key: 'HERO_IMAGE_URL' }, data: { value: '/images/hero-banner.png' } })
                 .catch(() => { });
         }
-        if (map.SITE_LOGO_URL && map.SITE_LOGO_URL.startsWith('/uploads/') && !(0, prisma_1.doesUploadedAssetExist)(map.SITE_LOGO_URL)) {
+        if (map.SITE_LOGO_URL && map.SITE_LOGO_URL.startsWith('/uploads/') && !(await (0, uploadedAssetStore_1.doesUploadedAssetExistEverywhere)(map.SITE_LOGO_URL))) {
             map.SITE_LOGO_URL = '/images/logo.png';
             prisma_1.prisma.adminSetting
                 .updateMany({ where: { key: 'SITE_LOGO_URL' }, data: { value: '/images/logo.png' } })

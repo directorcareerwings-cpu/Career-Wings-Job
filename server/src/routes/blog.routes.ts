@@ -13,6 +13,7 @@ import { authenticateToken, requireRole } from '../middleware/auth';
 import { imageUpload } from '../middleware/upload';
 import { sendSuccess } from '../lib/response';
 import { AppError } from '../lib/errors';
+import { persistUploadedFileToDb } from '../lib/uploadedAssetStore';
 
 const router = Router();
 
@@ -33,11 +34,12 @@ adminBlogRouter.post('/', adminCreateBlogPost);
 adminBlogRouter.put('/:id', adminUpdateBlogPost);
 adminBlogRouter.delete('/:id', adminDeleteBlogPost);
 adminBlogRouter.post('/upload-cover', (req, res, next) => {
-  imageUpload(req, res, (err) => {
+  imageUpload(req, res, async (err) => {
     if (err) return next(err);
     const file = req.file;
     if (!file) return next(new AppError('No image file provided', 400));
     const imageUrl = `/uploads/images/${file.filename}`;
+    await persistUploadedFileToDb(file.path, imageUrl, file.mimetype);
     sendSuccess(res, { url: imageUrl }, 'Cover image uploaded successfully');
   });
 });

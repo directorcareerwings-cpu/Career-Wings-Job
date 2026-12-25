@@ -53,6 +53,7 @@ dotenv_1.default.config({ path: path_1.default.resolve(__dirname, '../.env') });
 dotenv_1.default.config({ path: path_1.default.resolve(__dirname, '../../.env') });
 const errors_1 = require("./lib/errors");
 const prisma_1 = require("./lib/prisma");
+const uploadedAssetStore_1 = require("./lib/uploadedAssetStore");
 const memoryCache_1 = require("./lib/memoryCache");
 const crons_1 = require("./crons");
 // Routers
@@ -220,6 +221,29 @@ for (const dir of potentialUploadDirs) {
         app.use('/uploads', express_1.default.static(dir, { maxAge: '7d', etag: true }));
     }
 }
+// 3.1 Database-backed fallback for /uploads/* so assets survive container/build wipes on Hostinger
+app.use('/uploads', async (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD')
+        return next();
+    try {
+        const subPath = req.path.startsWith('/') ? req.path : `/${req.path}`;
+        const asset = await (0, uploadedAssetStore_1.getUploadedAssetFromDb)(`/uploads${subPath}`);
+        if (!asset)
+            return next();
+        (0, uploadedAssetStore_1.writeAssetToPersistentDisk)(asset);
+        res.setHeader('Content-Type', asset.mimeType);
+        res.setHeader('Content-Length', String(asset.data.length));
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        if (req.method === 'HEAD') {
+            return res.status(200).end();
+        }
+        return res.status(200).send(asset.data);
+    }
+    catch {
+        return next();
+    }
+});
 const seo_routes_1 = require("./routes/seo.routes");
 const seoRenderer_service_1 = require("./services/seoRenderer.service");
 // 4. Health Check
@@ -579,6 +603,10 @@ const ensureDatabaseAndAdmin = async () => {
                 create: { key: 'SMTP_PASS', value: process.env.SMTP_PASS, type: 'TEXT', group: 'EMAIL', label: 'SMTP Password' },
             });
         }
+        // Ensure UploadedAsset table exists and restore any DB-persisted uploads missing on disk
+        await (0, uploadedAssetStore_1.ensureUploadedAssetTable)();
+        await (0, uploadedAssetStore_1.restoreUploadedAssetsFromDb)();
+        (0, uploadedAssetStore_1.backfillDiskUploadsToDb)().catch(() => { });
         // Ensure default hero banner URL is valid (heal broken /uploads/ references back to default banner)
         const heroSetting = await prisma_1.prisma.adminSetting.findUnique({ where: { key: 'HERO_IMAGE_URL' } }).catch(() => null);
         if (!heroSetting) {
@@ -586,7 +614,7 @@ const ensureDatabaseAndAdmin = async () => {
                 data: { key: 'HERO_IMAGE_URL', value: '/images/hero-banner.png', type: 'TEXT', group: 'CMS', label: 'Hero Banner Image URL' },
             }).catch(() => { });
         }
-        else if (heroSetting.value?.startsWith('/uploads/') && !(0, prisma_1.doesUploadedAssetExist)(heroSetting.value)) {
+        else if (heroSetting.value?.startsWith('/uploads/') && !(await (0, uploadedAssetStore_1.doesUploadedAssetExistEverywhere)(heroSetting.value))) {
             console.log(`🔧 Healing missing uploaded hero banner (${heroSetting.value}) -> /images/hero-banner.png`);
             await prisma_1.prisma.adminSetting.update({
                 where: { key: 'HERO_IMAGE_URL' },

@@ -5,6 +5,7 @@ import { SEOMeta } from '@/components/seo/SEOMeta'
 import { candidateAPI, jobsAPI, publicAPI } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import { cn } from '@/lib/utils'
+import { CompanyLogo } from '@/components/ui/Avatar'
 import toast from 'react-hot-toast'
 import {
   FileDown, Wand2, Globe, Star, Zap, Phone, Activity,
@@ -622,9 +623,13 @@ export default function CareerTools() {
                     <div className="space-y-3">
                       {applications.slice(0, 5).map((app: any) => (
                         <div key={app.id} className="p-4 rounded-2xl bg-white border border-red-100 shadow-xs flex items-center gap-4">
-                          <div className="w-10 h-10 rounded-xl bg-red-50 flex items-center justify-center shrink-0">
-                            {app.job?.company?.logo ? <img src={app.job.company.logo} alt="" className="w-8 h-8 object-contain" /> : <Building2 className="w-5 h-5 text-red-400" />}
-                          </div>
+                          <CompanyLogo
+                            logo={app.job?.company?.logo}
+                            name={app.job?.company?.name || 'Company'}
+                            className="w-10 h-10 rounded-xl bg-white border border-red-100 p-1"
+                            fallbackClassName="w-10 h-10 rounded-xl bg-red-50 text-red-400"
+                            fallbackIcon={<Building2 className="w-5 h-5 text-red-400" />}
+                          />
                           <div className="flex-1 min-w-0">
                             <p className="font-bold text-slate-900 text-sm truncate">{app.job?.title}</p>
                             <p className="text-xs text-slate-500">{app.job?.company?.name}</p>
@@ -735,9 +740,13 @@ export default function CareerTools() {
                       return (
                         <div key={app.id} className="rounded-2xl bg-white border border-slate-100 shadow-xs p-5">
                           <div className="flex items-start gap-3 mb-4">
-                            <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center shrink-0">
-                              {app.job?.company?.logo ? <img src={app.job.company.logo} alt="" className="w-8 h-8 object-contain" /> : <Building2 className="w-5 h-5 text-slate-400" />}
-                            </div>
+                            <CompanyLogo
+                              logo={app.job?.company?.logo}
+                              name={app.job?.company?.name || 'Company'}
+                              className="w-10 h-10 rounded-xl bg-white border border-slate-100 p-1"
+                              fallbackClassName="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 text-slate-400"
+                              fallbackIcon={<Building2 className="w-5 h-5 text-slate-400" />}
+                            />
                             <div className="flex-1 min-w-0">
                               <p className="font-bold text-slate-900 text-sm truncate">{app.job?.title}</p>
                               <p className="text-xs text-slate-500">{app.job?.company?.name} · Applied {app.appliedAt ? new Date(app.appliedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'Recently'}</p>
@@ -811,9 +820,13 @@ export default function CareerTools() {
                       <Link key={job.id || job.slug} to={`/jobs/${job.slug}`}
                         className="flex items-start gap-3 p-4 rounded-2xl bg-white border border-slate-100 hover:border-indigo-200 hover:shadow-xs transition group"
                       >
-                        <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center shrink-0">
-                          {job.company?.logo ? <img src={job.company.logo} alt="" className="w-8 h-8 object-contain" /> : <Building2 className="w-5 h-5 text-slate-400" />}
-                        </div>
+                        <CompanyLogo
+                          logo={job.company?.logo}
+                          name={job.company?.name || 'Company'}
+                          className="w-10 h-10 rounded-xl bg-white border border-slate-100 p-1"
+                          fallbackClassName="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 text-slate-400"
+                          fallbackIcon={<Building2 className="w-5 h-5 text-slate-400" />}
+                        />
                         <div className="flex-1 min-w-0">
                           <p className="font-bold text-slate-900 text-sm truncate group-hover:text-indigo-600 transition">{job.title}</p>
                           <p className="text-xs text-slate-500 truncate">{job.company?.name}</p>
