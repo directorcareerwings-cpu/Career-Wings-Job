@@ -37,7 +37,7 @@
   <FilesMatch "\.(png|jpe?g|webp|gif|svg|ico)$">
     Header set Cache-Control "public, max-age=604800"
   </FilesMatch>
-  <FilesMatch "^(index\.html|sw\.js|registerSW\.js)$">
+  <FilesMatch "^(index\.html|sw\.js|sw-push\.js|registerSW\.js)$">
     Header set Cache-Control "no-cache, must-revalidate"
   </FilesMatch>
 </IfModule>

@@ -20,6 +20,11 @@ import { sanitizeMysqlDatetimes } from '../lib/mysql-auto-init';
 import { invalidateCache } from '../lib/memoryCache';
 import { healCoolPlaceLogos } from './public.controller';
 import { persistUploadedFileToDb, resolveEffectiveCompanyLogo, sanitizeJobsCompanyLogos } from '../lib/uploadedAssetStore';
+import {
+  notifyRegisteredCandidatesOfNewJob,
+  sendPushToRole,
+  getPushBroadcastStats,
+} from '../services/push.service';
 import fs from 'fs';
 import sharp from 'sharp';
 
@@ -399,6 +404,9 @@ export const approveJob = async (req: AuthenticatedRequest, res: Response, next:
 
     // Hook into SEO Catalog & Indexing Queue before returning so Admin SEO reflects immediately
     await onJobPublished(job.id);
+
+    // Notify all registered candidates (in-app + Web Push) once job is approved and live
+    void notifyRegisteredCandidatesOfNewJob(job.id);
 
     sendSuccess(res, null, 'Job approved and published');
   } catch (error) { next(error); }
@@ -1280,11 +1288,34 @@ export const broadcastNotification = async (req: AuthenticatedRequest, res: Resp
     const where = role ? { role, isActive: true } : { isActive: true };
     const users = await prisma.user.findMany({ where, select: { id: true } });
 
-    await prisma.notification.createMany({
-      data: users.map(u => ({ userId: u.id, type: 'SYSTEM', title, message, link })),
-    });
+    const CHUNK_SIZE = 500;
+    for (let i = 0; i < users.length; i += CHUNK_SIZE) {
+      const chunk = users.slice(i, i + CHUNK_SIZE);
+      await prisma.notification.createMany({
+        data: chunk.map(u => ({ userId: u.id, type: 'SYSTEM', title, message, link })),
+      });
+    }
 
-    sendSuccess(res, { sent: users.length }, `Notification sent to ${users.length} users`);
+    const pushResult = await sendPushToRole(role || undefined, {
+      title,
+      body: message,
+      url: link || '/notifications',
+      tag: `admin-broadcast-${Date.now()}`,
+      data: { type: 'SYSTEM' },
+    }).catch(() => ({ sent: 0, failed: 0, removed: 0 }));
+
+    sendSuccess(
+      res,
+      { sent: users.length, pushSent: pushResult.sent },
+      `Notification sent to ${users.length} users (${pushResult.sent} push alerts delivered)`
+    );
+  } catch (error) { next(error); }
+};
+
+export const getAdminPushStatsHandler = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const stats = await getPushBroadcastStats();
+    sendSuccess(res, stats);
   } catch (error) { next(error); }
 };
 

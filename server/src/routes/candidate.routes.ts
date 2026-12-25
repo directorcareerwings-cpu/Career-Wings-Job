@@ -9,6 +9,7 @@ import {
   getSavedJobs, saveJob, unsaveJob,
   getJobAlerts, createJobAlert, updateJobAlert, deleteJobAlert,
   getNotifications, markNotificationRead, markAllNotificationsRead,
+  getPushStatusHandler, subscribePushHandler, unsubscribePushHandler, sendTestPushHandler,
   getSubscription, getPaymentHistory,
 } from '../controllers/candidate.controller';
 import { authenticateToken, requireRole } from '../middleware/auth';
@@ -94,6 +95,12 @@ router.delete('/job-alerts/:id', deleteJobAlert);
 router.get('/notifications', getNotifications);
 router.put('/notifications/:id/read', markNotificationRead);
 router.put('/notifications/read-all', markAllNotificationsRead);
+
+// Web Push Notifications
+router.get('/push/status', getPushStatusHandler);
+router.post('/push/subscribe', subscribePushHandler);
+router.post('/push/unsubscribe', unsubscribePushHandler);
+router.post('/push/test', sendTestPushHandler);
 
 // Subscription & Payments
 router.get('/subscription', getSubscription);

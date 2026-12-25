@@ -13,6 +13,7 @@ import { getCached, setCached } from '../lib/memoryCache';
 import { sanitizeMysqlDatetimes } from '../lib/mysql-auto-init';
 import { getEducationMasterData } from './admin.controller';
 import { buildDefaultRobotsTxt, resolveProductionSiteUrl } from '../services/seo.service';
+import { getVapidKeys } from '../services/push.service';
 import { PUBLIC_JOB_CARD_SELECT } from './jobs.controller';
 
 const PUBLIC_COMPANY_CARD_SELECT = {
@@ -664,6 +665,15 @@ export const getPublicEducationMaster = async (req: Request, res: Response, next
     const data = await getEducationMasterData();
     setCached('public_education_master', data, 300);
     sendSuccess(res, data, 'Education and degree master list');
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getVapidPublicKey = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { publicKey } = await getVapidKeys();
+    sendSuccess(res, { publicKey });
   } catch (error) {
     next(error);
   }

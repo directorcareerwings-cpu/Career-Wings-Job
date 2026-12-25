@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getPaymentHistory = exports.getSubscription = exports.markAllNotificationsRead = exports.markNotificationRead = exports.getNotifications = exports.deleteJobAlert = exports.updateJobAlert = exports.createJobAlert = exports.getJobAlerts = exports.unsaveJob = exports.saveJob = exports.getSavedJobs = exports.getApplications = exports.applyForJob = exports.deleteResume = exports.downloadResume = exports.uploadResume = exports.removeSkill = exports.addSkill = exports.getSkills = exports.deleteExperience = exports.updateExperience = exports.addExperience = exports.getExperience = exports.deleteEducation = exports.updateEducation = exports.addEducation = exports.getEducation = exports.uploadPhoto = exports.updateProfile = exports.getProfile = void 0;
+exports.getPaymentHistory = exports.getSubscription = exports.sendTestPushHandler = exports.unsubscribePushHandler = exports.subscribePushHandler = exports.getPushStatusHandler = exports.markAllNotificationsRead = exports.markNotificationRead = exports.getNotifications = exports.deleteJobAlert = exports.updateJobAlert = exports.createJobAlert = exports.getJobAlerts = exports.unsaveJob = exports.saveJob = exports.getSavedJobs = exports.getApplications = exports.applyForJob = exports.deleteResume = exports.downloadResume = exports.uploadResume = exports.removeSkill = exports.addSkill = exports.getSkills = exports.deleteExperience = exports.updateExperience = exports.addExperience = exports.getExperience = exports.deleteEducation = exports.updateEducation = exports.addEducation = exports.getEducation = exports.uploadPhoto = exports.updateProfile = exports.getProfile = void 0;
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
 const slugify_1 = __importDefault(require("slugify"));
@@ -47,6 +47,7 @@ const errors_1 = require("../lib/errors");
 const subscription_service_1 = require("../services/subscription.service");
 const notification_service_1 = require("../services/notification.service");
 const email_service_1 = require("../services/email.service");
+const push_service_1 = require("../services/push.service");
 // ---- PROFILE ----
 const getProfile = async (req, res, next) => {
     try {
@@ -748,6 +749,57 @@ const markAllNotificationsRead = async (req, res, next) => {
     }
 };
 exports.markAllNotificationsRead = markAllNotificationsRead;
+const getPushStatusHandler = async (req, res, next) => {
+    try {
+        const status = await (0, push_service_1.getUserPushStatus)(req.user.id);
+        (0, response_1.sendSuccess)(res, status);
+    }
+    catch (error) {
+        next(error);
+    }
+};
+exports.getPushStatusHandler = getPushStatusHandler;
+const subscribePushHandler = async (req, res, next) => {
+    try {
+        const subscription = req.body?.subscription || req.body;
+        const saved = await (0, push_service_1.subscribeUserPush)(req.user.id, subscription, req.headers['user-agent']);
+        (0, response_1.sendSuccess)(res, { id: saved.id, subscribed: true }, 'Push notifications enabled for job alerts!');
+    }
+    catch (error) {
+        if (error?.message === 'Invalid push subscription payload') {
+            return next(new errors_1.AppError('Invalid push subscription payload', 400));
+        }
+        next(error);
+    }
+};
+exports.subscribePushHandler = subscribePushHandler;
+const unsubscribePushHandler = async (req, res, next) => {
+    try {
+        const endpoint = req.body?.endpoint;
+        await (0, push_service_1.unsubscribeUserPush)(req.user.id, endpoint);
+        (0, response_1.sendSuccess)(res, { subscribed: false }, 'Push notifications disabled');
+    }
+    catch (error) {
+        next(error);
+    }
+};
+exports.unsubscribePushHandler = unsubscribePushHandler;
+const sendTestPushHandler = async (req, res, next) => {
+    try {
+        const result = await (0, push_service_1.sendPushToUser)(req.user.id, {
+            title: 'Career Wings Job Alerts Active!',
+            body: 'You will receive instant push alerts whenever a new matching job is posted.',
+            url: '/jobs',
+            tag: 'cw-test-push',
+            data: { type: 'TEST' },
+        });
+        (0, response_1.sendSuccess)(res, result, result.sent > 0 ? 'Test push notification sent!' : 'No active push subscription found on this device.');
+    }
+    catch (error) {
+        next(error);
+    }
+};
+exports.sendTestPushHandler = sendTestPushHandler;
 const getSubscription = async (req, res, next) => {
     try {
         const summary = await (0, subscription_service_1.getSubscriptionSummary)(req.user.id);

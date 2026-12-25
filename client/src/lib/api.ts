@@ -208,6 +208,12 @@ export const candidateAPI = {
     api.get('/candidate/notifications', { params }),
   markNotificationRead: (id: string) => api.put(`/candidate/notifications/${id}/read`),
   markAllNotificationsRead: () => api.put('/candidate/notifications/read-all'),
+  getPushStatus: () => api.get('/candidate/push/status'),
+  subscribePush: (subscription: PushSubscriptionJSON) =>
+    api.post('/candidate/push/subscribe', { subscription }),
+  unsubscribePush: (endpoint?: string) =>
+    api.post('/candidate/push/unsubscribe', { endpoint }),
+  sendTestPush: () => api.post('/candidate/push/test'),
   getDashboard: () => api.get('/candidate/dashboard'),
 }
 
@@ -444,6 +450,7 @@ export const adminAPI = {
   // Notifications
   sendNotification: (data: Record<string, unknown>) =>
     api.post('/admin/notifications', data),
+  getPushStats: () => api.get('/admin/push/stats'),
   // CMS
   getCMSSettings: () => api.get('/admin/cms'),
   updateCMSSettings: (data: Record<string, unknown>) =>

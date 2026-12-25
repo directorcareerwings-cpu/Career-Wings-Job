@@ -20,6 +20,7 @@ import toast from 'react-hot-toast'
 import { useNavigate } from 'react-router-dom'
 import Header from './Header'
 import Footer from './Footer'
+import { PushNotificationBanner } from '@/components/candidate/PushNotificationBanner'
 
 const navItems = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
@@ -136,7 +137,10 @@ export default function CandidateLayout({ children }: { children: React.ReactNod
           </aside>
 
           {/* Main */}
-          <main className="flex-1 min-w-0">{children}</main>
+          <main className="flex-1 min-w-0">
+            <PushNotificationBanner />
+            {children}
+          </main>
         </div>
       </div>
       <Footer />

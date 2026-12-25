@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { candidateAPI } from '@/lib/api'
 import CandidateLayout from '@/components/layout/CandidateLayout'
 import { SEOMeta } from '@/components/seo/SEOMeta'
+import { PushAlertCard } from '@/components/candidate/PushNotificationBanner'
 import {
   Bell,
   CheckCheck,
@@ -12,6 +15,7 @@ import {
   Building2,
   MessageSquare,
   Send,
+  ArrowRight,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { Notification } from '@/types'
@@ -137,7 +141,9 @@ function InterviewCard({ n }: { n: Notification }) {
 }
 
 // ─── Standard Notification Card ───────────────────────────────────────────────
-function StandardCard({ n }: { n: Notification }) {
+function StandardCard({ n, onOpen }: { n: Notification; onOpen?: (n: Notification) => void }) {
+  const isExternal = Boolean(n.link && /^https?:\/\//i.test(n.link))
+
   return (
     <div
       className={`p-5 rounded-2xl border transition flex items-start gap-4 ${
@@ -147,9 +153,9 @@ function StandardCard({ n }: { n: Notification }) {
       }`}
     >
       <div className="w-10 h-10 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center flex-shrink-0 mt-0.5">
-        <Bell className="w-5 h-5" />
+        {n.type === 'JOB_ALERT' ? <Briefcase className="w-5 h-5" /> : <Bell className="w-5 h-5" />}
       </div>
-      <div className="flex-1">
+      <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <h4 className="font-bold text-slate-900 text-sm">{n.title}</h4>
           <span className="text-xs text-slate-400 flex items-center gap-1 shrink-0">
@@ -162,6 +168,30 @@ function StandardCard({ n }: { n: Notification }) {
           </span>
         </div>
         <p className="text-xs text-slate-600 mt-1 leading-relaxed whitespace-pre-line">{n.message}</p>
+        {n.link && (
+          <div className="mt-2.5">
+            {isExternal ? (
+              <a
+                href={n.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => onOpen?.(n)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-orange-600 hover:text-orange-700"
+              >
+                Open details <ArrowRight className="w-3.5 h-3.5" />
+              </a>
+            ) : (
+              <Link
+                to={n.link}
+                onClick={() => onOpen?.(n)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-orange-600 hover:text-orange-700"
+              >
+                {n.type === 'JOB_ALERT' ? 'View Job & Apply' : 'View Details'}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            )}
+          </div>
+        )}
       </div>
       {!n.isRead && <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0 mt-1.5" />}
     </div>
@@ -170,6 +200,7 @@ function StandardCard({ n }: { n: Notification }) {
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function CandidateNotifications() {
+  const queryClient = useQueryClient()
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'all' | 'interview' | 'other'>('all')
@@ -189,11 +220,25 @@ export default function CandidateNotifications() {
     fetchNotifs()
   }, [])
 
+  const handleMarkRead = async (n: Notification) => {
+    if (n.isRead || !n.id) return
+    try {
+      await candidateAPI.markNotificationRead(n.id)
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === n.id ? { ...item, isRead: true } : item))
+      )
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'unread-count'] })
+    } catch {
+      // ignore non-critical mark-read error on navigation
+    }
+  }
+
   const handleMarkAllRead = async () => {
     try {
       await candidateAPI.markAllNotificationsRead()
       toast.success('All marked as read')
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })))
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'unread-count'] })
     } catch {
       toast.error('Failed to update')
     }
@@ -229,6 +274,9 @@ export default function CandidateNotifications() {
             </button>
           )}
         </div>
+
+        {/* Instant Push Notifications Control */}
+        <PushAlertCard />
 
         {/* Tab filter */}
         <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1 w-fit">
@@ -276,7 +324,7 @@ export default function CandidateNotifications() {
               n.type === 'INTERVIEW' ? (
                 <InterviewCard key={n.id} n={n} />
               ) : (
-                <StandardCard key={n.id} n={n} />
+                <StandardCard key={n.id} n={n} onOpen={handleMarkRead} />
               )
             )}
           </div>

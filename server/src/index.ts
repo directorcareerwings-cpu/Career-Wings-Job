@@ -25,6 +25,7 @@ import {
   backfillDiskUploadsToDb,
   doesUploadedAssetExistEverywhere,
 } from './lib/uploadedAssetStore';
+import { ensurePushTables, getVapidKeys } from './services/push.service';
 import { getCached, setCached, invalidateCache } from './lib/memoryCache';
 import { startCronJobs } from './crons';
 
@@ -390,7 +391,7 @@ if (clientDistDir) {
       maxAge: '1d',
       etag: true,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
+        if (filePath.endsWith('.html') || filePath.endsWith('sw.js') || filePath.endsWith('sw-push.js')) {
           res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         } else if (filePath.includes(`${path.sep}assets${path.sep}`) || filePath.includes('/assets/')) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -617,8 +618,10 @@ const ensureDatabaseAndAdmin = async () => {
       });
     }
 
-    // Ensure UploadedAsset table exists and restore any DB-persisted uploads missing on disk
+    // Ensure UploadedAsset & PushSubscription tables exist and restore persisted assets
     await ensureUploadedAssetTable();
+    await ensurePushTables();
+    await getVapidKeys().catch(() => {});
     await restoreUploadedAssetsFromDb();
     backfillDiskUploadsToDb().catch(() => {});
 

@@ -4,6 +4,7 @@ import CandidateLayout from '@/components/layout/CandidateLayout'
 import { SEOMeta } from '@/components/seo/SEOMeta'
 import { Lock, Bell, Shield, Save } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { PushAlertCard } from '@/components/candidate/PushNotificationBanner'
 
 export default function CandidateSettings() {
   const { user, logout } = useAuthStore()
@@ -72,12 +73,14 @@ export default function CandidateSettings() {
         </div>
 
         {/* Notification Preferences */}
-        <div className="bg-white rounded-2xl border border-slate-100 p-6 sm:p-8 shadow-sm">
-          <h2 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
+        <div className="bg-white rounded-2xl border border-slate-100 p-6 sm:p-8 shadow-sm space-y-5">
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <Bell className="w-4 h-4 text-orange-500" /> Notification Preferences
           </h2>
 
-          <div className="flex items-center justify-between py-2">
+          <PushAlertCard />
+
+          <div className="flex items-center justify-between pt-2 border-t border-slate-100">
             <div>
               <strong className="block text-sm font-semibold text-slate-900">Email Job Alerts</strong>
               <span className="text-xs text-slate-500">

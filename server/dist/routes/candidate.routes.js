@@ -67,6 +67,11 @@ router.delete('/job-alerts/:id', candidate_controller_1.deleteJobAlert);
 router.get('/notifications', candidate_controller_1.getNotifications);
 router.put('/notifications/:id/read', candidate_controller_1.markNotificationRead);
 router.put('/notifications/read-all', candidate_controller_1.markAllNotificationsRead);
+// Web Push Notifications
+router.get('/push/status', candidate_controller_1.getPushStatusHandler);
+router.post('/push/subscribe', candidate_controller_1.subscribePushHandler);
+router.post('/push/unsubscribe', candidate_controller_1.unsubscribePushHandler);
+router.post('/push/test', candidate_controller_1.sendTestPushHandler);
 // Subscription & Payments
 router.get('/subscription', candidate_controller_1.getSubscription);
 router.get('/payments', candidate_controller_1.getPaymentHistory);

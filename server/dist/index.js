@@ -54,6 +54,7 @@ dotenv_1.default.config({ path: path_1.default.resolve(__dirname, '../../.env') 
 const errors_1 = require("./lib/errors");
 const prisma_1 = require("./lib/prisma");
 const uploadedAssetStore_1 = require("./lib/uploadedAssetStore");
+const push_service_1 = require("./services/push.service");
 const memoryCache_1 = require("./lib/memoryCache");
 const crons_1 = require("./crons");
 // Routers
@@ -390,7 +391,7 @@ if (clientDistDir) {
         maxAge: '1d',
         etag: true,
         setHeaders: (res, filePath) => {
-            if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
+            if (filePath.endsWith('.html') || filePath.endsWith('sw.js') || filePath.endsWith('sw-push.js')) {
                 res.setHeader('Cache-Control', 'no-cache, must-revalidate');
             }
             else if (filePath.includes(`${path_1.default.sep}assets${path_1.default.sep}`) || filePath.includes('/assets/')) {
@@ -603,8 +604,10 @@ const ensureDatabaseAndAdmin = async () => {
                 create: { key: 'SMTP_PASS', value: process.env.SMTP_PASS, type: 'TEXT', group: 'EMAIL', label: 'SMTP Password' },
             });
         }
-        // Ensure UploadedAsset table exists and restore any DB-persisted uploads missing on disk
+        // Ensure UploadedAsset & PushSubscription tables exist and restore persisted assets
         await (0, uploadedAssetStore_1.ensureUploadedAssetTable)();
+        await (0, push_service_1.ensurePushTables)();
+        await (0, push_service_1.getVapidKeys)().catch(() => { });
         await (0, uploadedAssetStore_1.restoreUploadedAssetsFromDb)();
         (0, uploadedAssetStore_1.backfillDiskUploadsToDb)().catch(() => { });
         // Ensure default hero banner URL is valid (heal broken /uploads/ references back to default banner)

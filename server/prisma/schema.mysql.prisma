@@ -66,6 +66,7 @@ model User {
   emailLogs     EmailLog[]
   otpVerifications OtpVerification[]
   chatMessages  ChatMessage[]
+  pushSubscriptions PushSubscription[]
 
   @@index([email])
   @@index([role])
@@ -1086,5 +1087,36 @@ model UploadedAsset {
   updatedAt DateTime @updatedAt
 
   @@index([folder, filename])
+}
+
+// ========================================
+// WEB PUSH SUBSCRIPTIONS & BROADCAST LOG
+// ========================================
+
+model PushSubscription {
+  id           String   @id @default(cuid())
+  userId       String
+  endpointHash String   @unique
+  endpoint     String   @db.Text
+  p256dh       String   @db.Text
+  auth         String
+  userAgent    String?  @db.Text
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isActive])
+}
+
+model JobPushBroadcast {
+  id              String   @id @default(cuid())
+  jobId           String   @unique
+  inAppSentCount  Int      @default(0)
+  pushSentCount   Int      @default(0)
+  pushFailedCount Int      @default(0)
+  createdAt       DateTime @default(now())
 }
 

@@ -16,6 +16,7 @@ import {
   getPublicCoolPlaces,
   getPublicSettings,
   getPublicEducationMaster,
+  getVapidPublicKey,
 } from '../controllers/public.controller';
 
 const router = Router();
@@ -37,5 +38,6 @@ router.get('/locations/:slug', getLocationBySlug);
 router.get('/sitemap.xml', getSitemap);
 router.get('/robots.txt', getRobots);
 router.get('/cool-places', getPublicCoolPlaces);
+router.get('/push/vapid-public-key', getVapidPublicKey);
 
 export default router;

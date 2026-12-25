@@ -20,6 +20,7 @@ import { generateCandidatePDFBuffer } from '../lib/pdfGenerator';
 import { onJobPublished, onJobRemovedOrExpired, invalidatePublicJobCaches } from '../services/seo.service';
 import { invalidateCache } from '../lib/memoryCache';
 import { persistUploadedFileToDb, resolveEffectiveCompanyLogo } from '../lib/uploadedAssetStore';
+import { notifyRegisteredCandidatesOfNewJob } from '../services/push.service';
 
 // ---- COMPANY PROFILE ----
 
@@ -446,9 +447,10 @@ export const postJob = async (req: AuthenticatedRequest, res: Response, next: Ne
       }).catch(console.error);
     }
 
-    // If auto-approved, trigger SEO indexing hook immediately
+    // If auto-approved, trigger SEO indexing hook and notify registered candidates immediately
     if (job.status === 'PUBLISHED' || job.status === 'FEATURED') {
       await onJobPublished(job.id).catch(console.error);
+      void notifyRegisteredCandidatesOfNewJob(job.id);
     }
 
     sendSuccess(res, job, status === 'PUBLISHED' ? 'Job posted successfully!' : 'Job submitted for Admin review and approval.', 201);
@@ -560,6 +562,9 @@ export const updateJob = async (req: AuthenticatedRequest, res: Response, next: 
 
     if (newStatus === 'PUBLISHED' || newStatus === 'FEATURED') {
       await onJobPublished(updated.id).catch(console.error);
+      if (!isLive) {
+        void notifyRegisteredCandidatesOfNewJob(updated.id);
+      }
     } else if (isLive && needsApproval) {
       await onJobRemovedOrExpired(updated.id).catch(console.error);
     }

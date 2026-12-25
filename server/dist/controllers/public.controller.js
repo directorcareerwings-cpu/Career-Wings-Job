@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getPublicEducationMaster = exports.getPublicSettings = exports.getPublicCoolPlaces = exports.healCoolPlaceLogos = exports.resolveCoolPlaceBrandFallback = exports.getRobots = exports.getSitemap = exports.getLocationBySlug = exports.getLocations = exports.getCategoryBySlug = exports.getCategories = exports.getCompanyJobs = exports.getCompanyBySlug = exports.getTopCompanies = exports.getCompanies = exports.getFeaturedJobs = exports.getPublicPackages = exports.getStats = void 0;
+exports.getVapidPublicKey = exports.getPublicEducationMaster = exports.getPublicSettings = exports.getPublicCoolPlaces = exports.healCoolPlaceLogos = exports.resolveCoolPlaceBrandFallback = exports.getRobots = exports.getSitemap = exports.getLocationBySlug = exports.getLocations = exports.getCategoryBySlug = exports.getCategories = exports.getCompanyJobs = exports.getCompanyBySlug = exports.getTopCompanies = exports.getCompanies = exports.getFeaturedJobs = exports.getPublicPackages = exports.getStats = void 0;
 const prisma_1 = require("../lib/prisma");
 const uploadedAssetStore_1 = require("../lib/uploadedAssetStore");
 const response_1 = require("../lib/response");
@@ -9,6 +9,7 @@ const memoryCache_1 = require("../lib/memoryCache");
 const mysql_auto_init_1 = require("../lib/mysql-auto-init");
 const admin_controller_1 = require("./admin.controller");
 const seo_service_1 = require("../services/seo.service");
+const push_service_1 = require("../services/push.service");
 const jobs_controller_1 = require("./jobs.controller");
 const PUBLIC_COMPANY_CARD_SELECT = {
     id: true,
@@ -620,4 +621,14 @@ const getPublicEducationMaster = async (req, res, next) => {
     }
 };
 exports.getPublicEducationMaster = getPublicEducationMaster;
+const getVapidPublicKey = async (_req, res, next) => {
+    try {
+        const { publicKey } = await (0, push_service_1.getVapidKeys)();
+        (0, response_1.sendSuccess)(res, { publicKey });
+    }
+    catch (error) {
+        next(error);
+    }
+};
+exports.getVapidPublicKey = getVapidPublicKey;
 //# sourceMappingURL=public.controller.js.map

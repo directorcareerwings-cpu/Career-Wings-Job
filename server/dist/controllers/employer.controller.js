@@ -18,6 +18,7 @@ const pdfGenerator_1 = require("../lib/pdfGenerator");
 const seo_service_1 = require("../services/seo.service");
 const memoryCache_1 = require("../lib/memoryCache");
 const uploadedAssetStore_1 = require("../lib/uploadedAssetStore");
+const push_service_1 = require("../services/push.service");
 // ---- COMPANY PROFILE ----
 const getCompanyProfile = async (req, res, next) => {
     try {
@@ -416,9 +417,10 @@ const postJob = async (req, res, next) => {
                 }
             }).catch(console.error);
         }
-        // If auto-approved, trigger SEO indexing hook immediately
+        // If auto-approved, trigger SEO indexing hook and notify registered candidates immediately
         if (job.status === 'PUBLISHED' || job.status === 'FEATURED') {
             await (0, seo_service_1.onJobPublished)(job.id).catch(console.error);
+            void (0, push_service_1.notifyRegisteredCandidatesOfNewJob)(job.id);
         }
         (0, response_1.sendSuccess)(res, job, status === 'PUBLISHED' ? 'Job posted successfully!' : 'Job submitted for Admin review and approval.', 201);
     }
@@ -527,6 +529,9 @@ const updateJob = async (req, res, next) => {
         }
         if (newStatus === 'PUBLISHED' || newStatus === 'FEATURED') {
             await (0, seo_service_1.onJobPublished)(updated.id).catch(console.error);
+            if (!isLive) {
+                void (0, push_service_1.notifyRegisteredCandidatesOfNewJob)(updated.id);
+            }
         }
         else if (isLive && needsApproval) {
             await (0, seo_service_1.onJobRemovedOrExpired)(updated.id).catch(console.error);

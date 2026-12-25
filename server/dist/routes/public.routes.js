@@ -20,5 +20,6 @@ router.get('/locations/:slug', public_controller_1.getLocationBySlug);
 router.get('/sitemap.xml', public_controller_1.getSitemap);
 router.get('/robots.txt', public_controller_1.getRobots);
 router.get('/cool-places', public_controller_1.getPublicCoolPlaces);
+router.get('/push/vapid-public-key', public_controller_1.getVapidPublicKey);
 exports.default = router;
 //# sourceMappingURL=public.routes.js.map

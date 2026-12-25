@@ -15,6 +15,7 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         skipWaiting: true,
         clientsClaim: true,
+        importScripts: ['/sw-push.js'],
         navigateFallbackDenylist: [/^\/api/, /^\/uploads/, /\/google[a-zA-Z0-9]+\.html$/, /^\/sitemap/, /^\/robots\.txt/],
       },
       manifest: {

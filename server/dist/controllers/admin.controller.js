@@ -3,8 +3,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createCoolPlace = exports.getAdminCoolPlaces = exports.broadcastNotification = exports.getRegistrationReport = exports.getRevenueReport = exports.bulkUpdateSettings = exports.updateSetting = exports.getSettings = exports.deleteSkill = exports.updateSkill = exports.createSkill = exports.getSkills = exports.deleteLocation = exports.updateLocation = exports.createLocation = exports.getLocations = exports.deleteCategory = exports.updateCategory = exports.createCategory = exports.getCategories = exports.deleteCoupon = exports.updateCoupon = exports.createCoupon = exports.getCoupons = exports.getUserPackageHistoryHandler = exports.updateSubscriptionStatusHandler = exports.extendSubscriptionHandler = exports.assignPackageManually = exports.getAdminSubscriptions = exports.testRazorpayAdminConnectionHandler = exports.updateRazorpayAdminConfigHandler = exports.getRazorpayAdminConfigHandler = exports.getPaymentStatsHandler = exports.getAdminPayments = exports.deletePackage = exports.togglePackageActive = exports.duplicatePackage = exports.updatePackage = exports.createPackage = exports.getAdminPackages = exports.toggleFeatureJob = exports.rejectJob = exports.approveJob = exports.getAdminJobs = exports.toggleEmployerStatus = exports.verifyEmployer = exports.getAdminEmployers = exports.toggleCandidateStatus = exports.getAdminCandidates = exports.getDashboard = void 0;
-exports.updateCandidateEducationAndDegree = exports.deleteCandidateEducation = exports.addCandidateEducation = exports.deleteHighestDegree = exports.addHighestDegree = exports.deleteEducationLevel = exports.addEducationLevel = exports.getEducationMaster = exports.DEFAULT_HIGHEST_DEGREES = exports.DEFAULT_EDUCATION_LEVELS = exports.getAdminEmailTemplatesHandler = exports.getAdminEmailStatsHandler = exports.retryAdminEmailHandler = exports.getAdminEmailLogsHandler = exports.testAdminEmailConnectionHandler = exports.updateAdminEmailConfigHandler = exports.getAdminEmailConfigHandler = exports.uploadLogo = exports.uploadHeroImage = exports.uploadCoolPlaceLogo = exports.deleteCoolPlace = exports.updateCoolPlace = void 0;
+exports.getAdminCoolPlaces = exports.getAdminPushStatsHandler = exports.broadcastNotification = exports.getRegistrationReport = exports.getRevenueReport = exports.bulkUpdateSettings = exports.updateSetting = exports.getSettings = exports.deleteSkill = exports.updateSkill = exports.createSkill = exports.getSkills = exports.deleteLocation = exports.updateLocation = exports.createLocation = exports.getLocations = exports.deleteCategory = exports.updateCategory = exports.createCategory = exports.getCategories = exports.deleteCoupon = exports.updateCoupon = exports.createCoupon = exports.getCoupons = exports.getUserPackageHistoryHandler = exports.updateSubscriptionStatusHandler = exports.extendSubscriptionHandler = exports.assignPackageManually = exports.getAdminSubscriptions = exports.testRazorpayAdminConnectionHandler = exports.updateRazorpayAdminConfigHandler = exports.getRazorpayAdminConfigHandler = exports.getPaymentStatsHandler = exports.getAdminPayments = exports.deletePackage = exports.togglePackageActive = exports.duplicatePackage = exports.updatePackage = exports.createPackage = exports.getAdminPackages = exports.toggleFeatureJob = exports.rejectJob = exports.approveJob = exports.getAdminJobs = exports.toggleEmployerStatus = exports.verifyEmployer = exports.getAdminEmployers = exports.toggleCandidateStatus = exports.getAdminCandidates = exports.getDashboard = void 0;
+exports.updateCandidateEducationAndDegree = exports.deleteCandidateEducation = exports.addCandidateEducation = exports.deleteHighestDegree = exports.addHighestDegree = exports.deleteEducationLevel = exports.addEducationLevel = exports.getEducationMaster = exports.DEFAULT_HIGHEST_DEGREES = exports.DEFAULT_EDUCATION_LEVELS = exports.getAdminEmailTemplatesHandler = exports.getAdminEmailStatsHandler = exports.retryAdminEmailHandler = exports.getAdminEmailLogsHandler = exports.testAdminEmailConnectionHandler = exports.updateAdminEmailConfigHandler = exports.getAdminEmailConfigHandler = exports.uploadLogo = exports.uploadHeroImage = exports.uploadCoolPlaceLogo = exports.deleteCoolPlace = exports.updateCoolPlace = exports.createCoolPlace = void 0;
 exports.getEducationMasterData = getEducationMasterData;
 const prisma_1 = require("../lib/prisma");
 const response_1 = require("../lib/response");
@@ -18,6 +18,7 @@ const mysql_auto_init_1 = require("../lib/mysql-auto-init");
 const memoryCache_1 = require("../lib/memoryCache");
 const public_controller_1 = require("./public.controller");
 const uploadedAssetStore_1 = require("../lib/uploadedAssetStore");
+const push_service_1 = require("../services/push.service");
 const fs_1 = __importDefault(require("fs"));
 const sharp_1 = __importDefault(require("sharp"));
 // ---- DASHBOARD ----
@@ -376,6 +377,8 @@ const approveJob = async (req, res, next) => {
         }
         // Hook into SEO Catalog & Indexing Queue before returning so Admin SEO reflects immediately
         await (0, seo_service_1.onJobPublished)(job.id);
+        // Notify all registered candidates (in-app + Web Push) once job is approved and live
+        void (0, push_service_1.notifyRegisteredCandidatesOfNewJob)(job.id);
         (0, response_1.sendSuccess)(res, null, 'Job approved and published');
     }
     catch (error) {
@@ -1297,16 +1300,37 @@ const broadcastNotification = async (req, res, next) => {
         const { title, message, link, role } = req.body;
         const where = role ? { role, isActive: true } : { isActive: true };
         const users = await prisma_1.prisma.user.findMany({ where, select: { id: true } });
-        await prisma_1.prisma.notification.createMany({
-            data: users.map(u => ({ userId: u.id, type: 'SYSTEM', title, message, link })),
-        });
-        (0, response_1.sendSuccess)(res, { sent: users.length }, `Notification sent to ${users.length} users`);
+        const CHUNK_SIZE = 500;
+        for (let i = 0; i < users.length; i += CHUNK_SIZE) {
+            const chunk = users.slice(i, i + CHUNK_SIZE);
+            await prisma_1.prisma.notification.createMany({
+                data: chunk.map(u => ({ userId: u.id, type: 'SYSTEM', title, message, link })),
+            });
+        }
+        const pushResult = await (0, push_service_1.sendPushToRole)(role || undefined, {
+            title,
+            body: message,
+            url: link || '/notifications',
+            tag: `admin-broadcast-${Date.now()}`,
+            data: { type: 'SYSTEM' },
+        }).catch(() => ({ sent: 0, failed: 0, removed: 0 }));
+        (0, response_1.sendSuccess)(res, { sent: users.length, pushSent: pushResult.sent }, `Notification sent to ${users.length} users (${pushResult.sent} push alerts delivered)`);
     }
     catch (error) {
         next(error);
     }
 };
 exports.broadcastNotification = broadcastNotification;
+const getAdminPushStatsHandler = async (_req, res, next) => {
+    try {
+        const stats = await (0, push_service_1.getPushBroadcastStats)();
+        (0, response_1.sendSuccess)(res, stats);
+    }
+    catch (error) {
+        next(error);
+    }
+};
+exports.getAdminPushStatsHandler = getAdminPushStatsHandler;
 // ---- COOL PLACES TO WORK (ADMIN) ----
 const getAdminCoolPlaces = async (req, res, next) => {
     try {

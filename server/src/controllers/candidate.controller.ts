@@ -15,6 +15,12 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { checkLimit, consumeCredit, getSubscriptionSummary } from '../services/subscription.service';
 import { createNotification } from '../services/notification.service';
 import { sendApplicationReceivedEmail, sendNewApplicationEmployerEmail } from '../services/email.service';
+import {
+  getUserPushStatus,
+  subscribeUserPush,
+  unsubscribeUserPush,
+  sendPushToUser,
+} from '../services/push.service';
 
 // ---- PROFILE ----
 
@@ -682,6 +688,51 @@ export const markAllNotificationsRead = async (req: AuthenticatedRequest, res: R
   try {
     await (await import('../services/notification.service')).markAllAsRead(req.user!.id);
     sendSuccess(res, null, 'All notifications marked as read');
+  } catch (error) { next(error); }
+};
+
+export const getPushStatusHandler = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const status = await getUserPushStatus(req.user!.id);
+    sendSuccess(res, status);
+  } catch (error) { next(error); }
+};
+
+export const subscribePushHandler = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const subscription = req.body?.subscription || req.body;
+    const saved = await subscribeUserPush(
+      req.user!.id,
+      subscription,
+      req.headers['user-agent'] as string | undefined
+    );
+    sendSuccess(res, { id: saved.id, subscribed: true }, 'Push notifications enabled for job alerts!');
+  } catch (error: any) {
+    if (error?.message === 'Invalid push subscription payload') {
+      return next(new AppError('Invalid push subscription payload', 400));
+    }
+    next(error);
+  }
+};
+
+export const unsubscribePushHandler = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const endpoint = req.body?.endpoint as string | undefined;
+    await unsubscribeUserPush(req.user!.id, endpoint);
+    sendSuccess(res, { subscribed: false }, 'Push notifications disabled');
+  } catch (error) { next(error); }
+};
+
+export const sendTestPushHandler = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const result = await sendPushToUser(req.user!.id, {
+      title: 'Career Wings Job Alerts Active!',
+      body: 'You will receive instant push alerts whenever a new matching job is posted.',
+      url: '/jobs',
+      tag: 'cw-test-push',
+      data: { type: 'TEST' },
+    });
+    sendSuccess(res, result, result.sent > 0 ? 'Test push notification sent!' : 'No active push subscription found on this device.');
   } catch (error) { next(error); }
 };
 

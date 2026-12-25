@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { prisma, isMysqlConfigured } from './prisma';
 import { ensureUploadedAssetTable } from './uploadedAssetStore';
+import { ensurePushTables } from '../services/push.service';
 import { MYSQL_SETUP_STATEMENTS } from './mysql-embedded-setup';
 import { MYSQL_DATETIME_CLEANUP_QUERIES } from './mysql-datetime-queries';
 
@@ -99,6 +100,7 @@ export async function ensureMysqlDatabaseReady(force: boolean = false): Promise<
   }
 
   await ensureUploadedAssetTable();
+  await ensurePushTables();
 
   // 3. Always run datetime sanitizer to eliminate any 0000-00-00 datetime values across all tables
   await sanitizeMysqlDatetimes();
