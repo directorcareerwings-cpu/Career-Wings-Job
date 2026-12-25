@@ -9,7 +9,9 @@ import { adminAPI } from '@/lib/api'
 
 export default function AdminSettings() {
   const { logout } = useAuthStore()
-  const [autoApprove, setAutoApprove] = useState(true)
+  const [autoApprove, setAutoApprove] = useState(false)
+  const [instantJobPush, setInstantJobPush] = useState(true)
+  const [savingSetting, setSavingSetting] = useState<string | null>(null)
   const [razorpayConfig, setRazorpayConfig] = useState<{
     keyId: string
     mode: string
@@ -20,16 +22,42 @@ export default function AdminSettings() {
   useEffect(() => {
     const fetchConfig = async () => {
       try {
-        const res = await adminAPI.getRazorpayConfig()
-        setRazorpayConfig(res.data.data)
+        const [rzRes, settingsRes] = await Promise.all([
+          adminAPI.getRazorpayConfig(),
+          adminAPI.getSettings().catch(() => null),
+        ])
+        setRazorpayConfig(rzRes.data.data)
+        const list = (settingsRes?.data?.data?.settings || []) as Array<{ key: string; value: string }>
+        const map = new Map(list.map((s) => [s.key, s.value]))
+        setAutoApprove(map.get('AUTO_APPROVE_JOBS') === 'true')
+        setInstantJobPush(map.get('INSTANT_JOB_PUSH_ENABLED') !== 'false')
       } catch (err) {
-        console.error('Failed to load razorpay config:', err)
+        console.error('Failed to load admin settings:', err)
       } finally {
         setLoadingConfig(false)
       }
     }
     fetchConfig()
   }, [])
+
+  const handleToggleSetting = async (
+    key: 'AUTO_APPROVE_JOBS' | 'INSTANT_JOB_PUSH_ENABLED',
+    nextVal: boolean,
+    label: string,
+    group: string
+  ) => {
+    setSavingSetting(key)
+    try {
+      await adminAPI.updateSetting(key, { value: String(nextVal), label, group, type: 'BOOLEAN' })
+      if (key === 'AUTO_APPROVE_JOBS') setAutoApprove(nextVal)
+      if (key === 'INSTANT_JOB_PUSH_ENABLED') setInstantJobPush(nextVal)
+      toast.success(`${label} ${nextVal ? 'enabled' : 'disabled'}`)
+    } catch {
+      toast.error('Failed to update setting')
+    } finally {
+      setSavingSetting(null)
+    }
+  }
 
   return (
     <AdminLayout>
@@ -139,23 +167,89 @@ export default function AdminSettings() {
           </div>
         </div>
 
-        {/* Moderation Settings */}
+        {/* Instant Push Notifications Overview Card */}
+        <div className="bg-white rounded-2xl border border-slate-100 p-6 sm:p-7 shadow-xs space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-orange-600 flex items-center justify-center shrink-0">
+                <Bell className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  Instant Push &amp; Job Alert Engine
+                  <span
+                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                      instantJobPush
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {instantJobPush ? 'Active' : 'Paused'}
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Automatically sends Web Push + in-app alerts to registered candidates when jobs publish.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              to="/admin/notifications"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold transition shadow-xs shrink-0"
+            >
+              <span>Manage Push Alerts</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        </div>
+
+        {/* Moderation & Automation Settings */}
         <div className="bg-white rounded-2xl border border-slate-100 p-6 sm:p-8 shadow-xs space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <strong className="block text-sm font-semibold text-slate-900">
+                Instant Job Push Alerts to Candidates
+              </strong>
+              <span className="text-xs text-slate-500">
+                Dispatch browser Web Push and in-app notifications immediately whenever a new job goes live.
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={instantJobPush}
+              disabled={savingSetting === 'INSTANT_JOB_PUSH_ENABLED' || loadingConfig}
+              onChange={(e) =>
+                handleToggleSetting(
+                  'INSTANT_JOB_PUSH_ENABLED',
+                  e.target.checked,
+                  'Instant job push alerts to candidates',
+                  'PUSH'
+                )
+              }
+              className="w-5 h-5 accent-orange-500 rounded cursor-pointer disabled:opacity-50"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-4 border-t border-slate-100 pt-5">
             <div>
               <strong className="block text-sm font-semibold text-slate-900">Auto-Approve Verified Employers' Postings</strong>
               <span className="text-xs text-slate-500">
-                Instantly publish job vacancies submitted by verified corporate accounts without manual queuing.
+                Instantly publish job vacancies submitted by verified employers and notify candidates without manual approval wait.
               </span>
             </div>
             <input
               type="checkbox"
               checked={autoApprove}
-              onChange={(e) => {
-                setAutoApprove(e.target.checked)
-                toast.success('Moderation rule updated')
-              }}
-              className="w-5 h-5 accent-orange-500 rounded cursor-pointer"
+              disabled={savingSetting === 'AUTO_APPROVE_JOBS' || loadingConfig}
+              onChange={(e) =>
+                handleToggleSetting(
+                  'AUTO_APPROVE_JOBS',
+                  e.target.checked,
+                  'Auto-approve new job postings',
+                  'MODERATION'
+                )
+              }
+              className="w-5 h-5 accent-orange-500 rounded cursor-pointer disabled:opacity-50"
             />
           </div>
 

@@ -2,6 +2,8 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const public_controller_1 = require("../controllers/public.controller");
+const candidate_controller_1 = require("../controllers/candidate.controller");
+const auth_1 = require("../middleware/auth");
 const router = (0, express_1.Router)();
 // Public endpoints
 router.get('/stats', public_controller_1.getStats);
@@ -21,5 +23,9 @@ router.get('/sitemap.xml', public_controller_1.getSitemap);
 router.get('/robots.txt', public_controller_1.getRobots);
 router.get('/cool-places', public_controller_1.getPublicCoolPlaces);
 router.get('/push/vapid-public-key', public_controller_1.getVapidPublicKey);
+router.get('/push/status', auth_1.authenticateToken, candidate_controller_1.getPushStatusHandler);
+router.post('/push/subscribe', auth_1.authenticateToken, candidate_controller_1.subscribePushHandler);
+router.post('/push/unsubscribe', auth_1.authenticateToken, candidate_controller_1.unsubscribePushHandler);
+router.post('/push/test', auth_1.authenticateToken, candidate_controller_1.sendTestPushHandler);
 exports.default = router;
 //# sourceMappingURL=public.routes.js.map

@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import { BellRing, BellOff, CheckCircle2, Loader2, Send, X, Smartphone } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { candidateAPI } from '@/lib/api'
+import { pushAPI } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth.store'
 import {
   getNotificationPermission,
   isPushSupported,
@@ -15,6 +16,8 @@ import {
 const DISMISS_STORAGE_KEY = 'cw_push_banner_dismissed_at'
 const DISMISS_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const PUSH_EVENT_NAME = 'cw-push-status-changed'
+
+let candidateLayoutBannerMounts = 0
 
 function emitPushStatusChanged() {
   if (typeof window !== 'undefined') {
@@ -43,8 +46,10 @@ export function PushNotificationBanner() {
   const [enabling, setEnabling] = useState(false)
 
   useEffect(() => {
-    let active = true
+    candidateLayoutBannerMounts += 1
+    emitPushStatusChanged()
 
+    let active = true
     const init = async () => {
       if (!isPushSupported()) return
 
@@ -71,7 +76,9 @@ export function PushNotificationBanner() {
 
     return () => {
       active = false
+      candidateLayoutBannerMounts = Math.max(0, candidateLayoutBannerMounts - 1)
       window.removeEventListener(PUSH_EVENT_NAME, handleSyncEvent)
+      emitPushStatusChanged()
     }
   }, [])
 
@@ -107,12 +114,16 @@ export function PushNotificationBanner() {
       // ignore storage errors
     }
     setVisible(false)
+    emitPushStatusChanged()
   }
 
   if (!visible) return null
 
   return (
-    <div className="mb-5 rounded-2xl border border-orange-200 bg-gradient-to-r from-orange-50 via-amber-50/70 to-white px-4 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div
+      data-candidate-push-banner="true"
+      className="mb-5 rounded-2xl border border-orange-200 bg-gradient-to-r from-orange-50 via-amber-50/70 to-white px-4 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+    >
       <div className="flex items-start sm:items-center gap-3">
         <div className="w-9 h-9 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-sm">
           <BellRing className="w-4 h-4" />
@@ -151,10 +162,142 @@ export function PushNotificationBanner() {
 }
 
 /**
- * Interactive card used in Candidate Settings & Notifications pages to inspect/manage
- * browser Web Push subscriptions and send a test alert.
+ * App-wide prompt/auto-sync for logged-in candidates browsing Home, Jobs, Company pages, etc.
+ * Automatically steps aside on pages wrapped with CandidateLayout.
  */
-export function PushAlertCard() {
+export function GlobalCandidatePushPrompt() {
+  const { user, isAuthenticated } = useAuthStore()
+  const [visible, setVisible] = useState(false)
+  const [enabling, setEnabling] = useState(false)
+
+  const isCandidate = Boolean(isAuthenticated && user?.role?.toUpperCase() === 'CANDIDATE')
+
+  useEffect(() => {
+    if (!isCandidate || !isPushSupported()) {
+      setVisible(false)
+      return
+    }
+
+    let active = true
+    const evaluate = async () => {
+      const perm = getNotificationPermission()
+      if (perm === 'granted') {
+        await syncExistingPushSubscription()
+        if (active) setVisible(false)
+        return
+      }
+
+      if (
+        perm === 'default' &&
+        !isBannerRecentlyDismissed() &&
+        candidateLayoutBannerMounts === 0
+      ) {
+        if (active) setVisible(true)
+      } else if (active) {
+        setVisible(false)
+      }
+    }
+
+    evaluate()
+    window.addEventListener(PUSH_EVENT_NAME, evaluate)
+    return () => {
+      active = false
+      window.removeEventListener(PUSH_EVENT_NAME, evaluate)
+    }
+  }, [isCandidate, user?.id])
+
+  const handleEnable = async () => {
+    setEnabling(true)
+    try {
+      const result = await subscribeBrowserToPush(true)
+      if (result.subscribed) {
+        toast.success('Instant job alerts enabled on this device!')
+        setVisible(false)
+        emitPushStatusChanged()
+      } else if (result.permission === 'denied') {
+        toast.error('Notifications are blocked in your browser settings.')
+        setVisible(false)
+        emitPushStatusChanged()
+      } else {
+        toast(result.reason || 'Could not enable push notifications right now.')
+      }
+    } catch {
+      toast.error('Could not enable push notifications')
+    } finally {
+      setEnabling(false)
+    }
+  }
+
+  const handleDismiss = () => {
+    try {
+      localStorage.setItem(DISMISS_STORAGE_KEY, String(Date.now()))
+    } catch {
+      // ignore storage errors
+    }
+    setVisible(false)
+    emitPushStatusChanged()
+  }
+
+  if (!isCandidate || !visible) return null
+
+  return (
+    <div className="fixed bottom-20 sm:bottom-5 right-4 sm:right-5 z-40 max-w-sm rounded-2xl border border-orange-200 bg-white/95 backdrop-blur-md p-4 shadow-xl">
+      <div className="flex items-start gap-3">
+        <div className="w-9 h-9 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0">
+          <BellRing className="w-4 h-4" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-bold text-slate-900">Get Instant Job Alerts</p>
+          <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+            Receive a notification the moment a new matching job goes live on Career Wings.
+          </p>
+          <div className="flex items-center gap-2 mt-3">
+            <button
+              type="button"
+              onClick={handleEnable}
+              disabled={enabling}
+              className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {enabling ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BellRing className="w-3.5 h-3.5" />}
+              {enabling ? 'Enabling...' : 'Allow Alerts'}
+            </button>
+            <button
+              type="button"
+              onClick={handleDismiss}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 transition"
+            >
+              Not Now
+            </button>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleDismiss}
+          aria-label="Close job alert prompt"
+          className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+interface PushAlertCardProps {
+  title?: string
+  subtitle?: string
+  onSubscriptionChange?: () => void
+}
+
+/**
+ * Interactive card used in Candidate Settings/Notifications and Admin Notifications
+ * to subscribe the current browser, send a test push, or unsubscribe.
+ */
+export function PushAlertCard({
+  title = 'Instant New Job Push Alerts',
+  subtitle,
+  onSubscriptionChange,
+}: PushAlertCardProps = {}) {
   const [supported] = useState(() => isPushSupported())
   const [permission, setPermission] = useState<PushPermissionState>(() => getNotificationPermission())
   const [subscribed, setSubscribed] = useState(false)
@@ -165,7 +308,7 @@ export function PushAlertCard() {
   const refreshStatus = useCallback(async () => {
     setPermission(getNotificationPermission())
     try {
-      const res = await candidateAPI.getPushStatus()
+      const res = await pushAPI.getStatus()
       const data = res.data?.data
       setSubscribed(Boolean(data?.subscribed))
       setSubscriptionCount(Number(data?.subscriptionCount || 0))
@@ -188,9 +331,10 @@ export function PushAlertCard() {
       const result = await subscribeBrowserToPush(true)
       setPermission(result.permission)
       if (result.subscribed) {
-        toast.success('Push notifications enabled for new job alerts!')
+        toast.success('Push notifications enabled on this browser!')
         await refreshStatus()
         emitPushStatusChanged()
+        onSubscriptionChange?.()
       } else {
         toast.error(result.reason || 'Could not enable push notifications')
       }
@@ -214,6 +358,7 @@ export function PushAlertCard() {
       } else {
         toast(res.data?.message || 'Test request completed, check device notification settings.')
       }
+      onSubscriptionChange?.()
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
@@ -231,6 +376,7 @@ export function PushAlertCard() {
       toast.success('Push notifications turned off for this browser')
       await refreshStatus()
       emitPushStatusChanged()
+      onSubscriptionChange?.()
     } catch {
       toast.error('Failed to turn off push notifications')
     } finally {
@@ -264,7 +410,7 @@ export function PushAlertCard() {
 
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-bold text-slate-900">Instant New Job Push Alerts</h3>
+              <h3 className="text-sm font-bold text-slate-900">{title}</h3>
               {!loading && isActive && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   <Smartphone className="w-3 h-3" />
@@ -283,9 +429,10 @@ export function PushAlertCard() {
                 ? 'Your current browser does not support Web Push. Try Chrome/Edge on desktop/Android, or install this app to your Home Screen on iOS.'
                 : permission === 'denied'
                   ? 'Site notifications are blocked in your browser. Click the lock/site-info icon in the address bar and set Notifications to Allow, then reload.'
-                  : isActive
-                    ? 'You will receive an instant browser/device notification whenever a new job is posted live on Career Wings.'
-                    : 'Get instant device alerts the moment a new job goes live on Career Wings — even when your browser tab is closed.'}
+                  : subtitle ||
+                    (isActive
+                      ? 'You will receive an instant browser/device notification whenever a new job is posted live on Career Wings.'
+                      : 'Get instant device alerts the moment a new job goes live on Career Wings — even when your browser tab is closed.')}
             </p>
           </div>
         </div>

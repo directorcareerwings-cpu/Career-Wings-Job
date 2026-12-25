@@ -12,6 +12,7 @@ exports.getUserPushStatus = getUserPushStatus;
 exports.sendPushToSubscriptions = sendPushToSubscriptions;
 exports.sendPushToUser = sendPushToUser;
 exports.sendPushToRole = sendPushToRole;
+exports.isInstantJobPushEnabled = isInstantJobPushEnabled;
 exports.notifyRegisteredCandidatesOfNewJob = notifyRegisteredCandidatesOfNewJob;
 exports.getPushBroadcastStats = getPushBroadcastStats;
 const crypto_1 = __importDefault(require("crypto"));
@@ -311,18 +312,31 @@ function formatSalaryBrief(job) {
         return `From ₹${min.toLocaleString('en-IN')}${period}`;
     return `Up to ₹${max.toLocaleString('en-IN')}${period}`;
 }
+async function isInstantJobPushEnabled() {
+    const setting = await prisma_1.prisma.adminSetting
+        .findUnique({ where: { key: 'INSTANT_JOB_PUSH_ENABLED' } })
+        .catch(() => null);
+    return setting?.value !== 'false';
+}
 /**
  * Notify all registered active candidates (both in-app Notification records and Web Push)
  * immediately when a new job becomes live (PUBLISHED / FEATURED).
- * Idempotent per jobId so re-approvals or featuring toggles never duplicate alerts.
+ * Idempotent per jobId so re-approvals or featuring toggles never duplicate alerts,
+ * unless options.force === true (manual admin re-broadcast).
  */
-async function notifyRegisteredCandidatesOfNewJob(jobId) {
+async function notifyRegisteredCandidatesOfNewJob(jobId, options = {}) {
     try {
         await ensurePushTables();
+        if (!options.force) {
+            const enabled = await isInstantJobPushEnabled();
+            if (!enabled) {
+                return { skipped: true, reason: 'INSTANT_JOB_PUSH_ENABLED is disabled', inAppSent: 0, pushSent: 0, pushFailed: 0 };
+            }
+        }
         const broadcastDelegate = getJobPushBroadcastDelegate();
         const existingBroadcast = await broadcastDelegate.findUnique({ where: { jobId } }).catch(() => null);
-        if (existingBroadcast) {
-            return { skipped: true, inAppSent: 0, pushSent: 0, pushFailed: 0 };
+        if (existingBroadcast && !options.force) {
+            return { skipped: true, reason: 'Already broadcasted for this job', inAppSent: 0, pushSent: 0, pushFailed: 0 };
         }
         const job = await prisma_1.prisma.job.findUnique({
             where: { id: jobId },
@@ -344,16 +358,7 @@ async function notifyRegisteredCandidatesOfNewJob(jobId) {
             },
         });
         if (!job || job.deletedAt || (job.status !== 'PUBLISHED' && job.status !== 'FEATURED')) {
-            return { skipped: true, inAppSent: 0, pushSent: 0, pushFailed: 0 };
-        }
-        // Claim idempotent broadcast lock before dispatching
-        try {
-            await broadcastDelegate.create({
-                data: { jobId: job.id, inAppSentCount: 0, pushSentCount: 0, pushFailedCount: 0 },
-            });
-        }
-        catch {
-            return { skipped: true, inAppSent: 0, pushSent: 0, pushFailed: 0 };
+            return { skipped: true, reason: 'Job is not live', inAppSent: 0, pushSent: 0, pushFailed: 0 };
         }
         const companyName = job.company?.name || 'Career Wings Employer';
         const city = job.location?.city || job.city || 'Guwahati';
@@ -363,39 +368,50 @@ async function notifyRegisteredCandidatesOfNewJob(jobId) {
         const notifTitle = `New Job: ${job.title}`;
         const notifMessage = `${companyName} is hiring in ${locationLabel}${salaryBrief ? ` • ${salaryBrief}` : ''}. Apply now!`;
         const jobLink = `/jobs/${job.slug}`;
-        // 1. In-app Notification records for all active registered candidates (chunked for safety)
-        const candidateUsers = await prisma_1.prisma.user.findMany({
-            where: {
-                role: 'CANDIDATE',
-                isActive: true,
-                OR: [
-                    { candidate: { is: null } },
-                    { candidate: { is: { deletedAt: null } } },
-                ],
-            },
-            select: { id: true },
-        });
         let inAppSent = 0;
-        const CHUNK_SIZE = 500;
-        for (let i = 0; i < candidateUsers.length; i += CHUNK_SIZE) {
-            const chunk = candidateUsers.slice(i, i + CHUNK_SIZE);
-            const res = await prisma_1.prisma.notification.createMany({
-                data: chunk.map((u) => ({
-                    userId: u.id,
-                    type: 'JOB_ALERT',
-                    title: notifTitle,
-                    message: notifMessage,
-                    link: jobLink,
-                })),
+        if (!existingBroadcast) {
+            // Claim idempotent broadcast lock before dispatching in-app notifications
+            try {
+                await broadcastDelegate.create({
+                    data: { jobId: job.id, inAppSentCount: 0, pushSentCount: 0, pushFailedCount: 0 },
+                });
+            }
+            catch {
+                return { skipped: true, reason: 'Broadcast lock already claimed', inAppSent: 0, pushSent: 0, pushFailed: 0 };
+            }
+            // 1. In-app Notification records for all active registered candidates (chunked for safety)
+            const candidateUsers = await prisma_1.prisma.user.findMany({
+                where: {
+                    role: 'CANDIDATE',
+                    isActive: true,
+                    OR: [
+                        { candidate: { is: null } },
+                        { candidate: { is: { deletedAt: null } } },
+                    ],
+                },
+                select: { id: true },
             });
-            inAppSent += res.count;
+            const CHUNK_SIZE = 500;
+            for (let i = 0; i < candidateUsers.length; i += CHUNK_SIZE) {
+                const chunk = candidateUsers.slice(i, i + CHUNK_SIZE);
+                const res = await prisma_1.prisma.notification.createMany({
+                    data: chunk.map((u) => ({
+                        userId: u.id,
+                        type: 'JOB_ALERT',
+                        title: notifTitle,
+                        message: notifMessage,
+                        link: jobLink,
+                    })),
+                });
+                inAppSent += res.count;
+            }
         }
         // 2. Web Push notifications to all subscribed candidate browsers/PWAs
         const pushResult = await sendPushToRole('CANDIDATE', {
             title: notifTitle,
             body: notifMessage,
             url: jobLink,
-            tag: `new-job-${job.id}`,
+            tag: options.force ? `new-job-${job.id}-${Date.now()}` : `new-job-${job.id}`,
             data: {
                 jobId: job.id,
                 slug: job.slug,
@@ -406,9 +422,16 @@ async function notifyRegisteredCandidatesOfNewJob(jobId) {
             .update({
             where: { jobId: job.id },
             data: {
-                inAppSentCount: inAppSent,
-                pushSentCount: pushResult.sent,
-                pushFailedCount: pushResult.failed,
+                ...(existingBroadcast
+                    ? {
+                        pushSentCount: (existingBroadcast.pushSentCount || 0) + pushResult.sent,
+                        pushFailedCount: (existingBroadcast.pushFailedCount || 0) + pushResult.failed,
+                    }
+                    : {
+                        inAppSentCount: inAppSent,
+                        pushSentCount: pushResult.sent,
+                        pushFailedCount: pushResult.failed,
+                    }),
             },
         })
             .catch(() => { });
@@ -426,16 +449,107 @@ async function notifyRegisteredCandidatesOfNewJob(jobId) {
 }
 async function getPushBroadcastStats() {
     await ensurePushTables();
-    const [totalSubscribers, candidateSubscribers, recentBroadcasts] = await Promise.all([
+    const [totalSubscribers, candidateSubscribers, employerSubscribers, adminSubscribers, recentBroadcastsRaw, recentSubscribersRaw, recentJobsRaw, instantSetting, autoApproveSetting,] = await Promise.all([
         getPushSubDelegate().count({ where: { isActive: true } }),
         getPushSubDelegate().count({
             where: { isActive: true, user: { role: 'CANDIDATE', isActive: true } },
         }),
+        getPushSubDelegate().count({
+            where: { isActive: true, user: { role: 'EMPLOYER', isActive: true } },
+        }),
+        getPushSubDelegate().count({
+            where: { isActive: true, user: { role: 'ADMIN', isActive: true } },
+        }),
         getJobPushBroadcastDelegate().findMany({
             orderBy: { createdAt: 'desc' },
-            take: 10,
+            take: 15,
         }),
+        getPushSubDelegate().findMany({
+            where: { isActive: true },
+            orderBy: { updatedAt: 'desc' },
+            take: 15,
+            select: {
+                id: true,
+                userAgent: true,
+                updatedAt: true,
+                user: {
+                    select: {
+                        email: true,
+                        role: true,
+                        candidate: { select: { firstName: true, lastName: true } },
+                        employer: { select: { firstName: true, lastName: true } },
+                    },
+                },
+            },
+        }),
+        prisma_1.prisma.job.findMany({
+            where: { status: { in: ['PUBLISHED', 'FEATURED'] }, deletedAt: null },
+            orderBy: { createdAt: 'desc' },
+            take: 25,
+            select: {
+                id: true,
+                title: true,
+                slug: true,
+                status: true,
+                company: { select: { name: true } },
+            },
+        }),
+        prisma_1.prisma.adminSetting.findUnique({ where: { key: 'INSTANT_JOB_PUSH_ENABLED' } }).catch(() => null),
+        prisma_1.prisma.adminSetting.findUnique({ where: { key: 'AUTO_APPROVE_JOBS' } }).catch(() => null),
     ]);
-    return { totalSubscribers, candidateSubscribers, recentBroadcasts };
+    const broadcastJobIds = recentBroadcastsRaw.map((b) => b.jobId);
+    const broadcastJobs = broadcastJobIds.length
+        ? await prisma_1.prisma.job.findMany({
+            where: { id: { in: broadcastJobIds } },
+            select: { id: true, title: true, slug: true, company: { select: { name: true } } },
+        })
+        : [];
+    const broadcastJobMap = new Map(broadcastJobs.map((j) => [j.id, j]));
+    const allBroadcastRows = await getJobPushBroadcastDelegate()
+        .findMany({ select: { jobId: true } })
+        .catch(() => []);
+    const broadcastedSet = new Set(allBroadcastRows.map((r) => r.jobId));
+    const recentBroadcasts = recentBroadcastsRaw.map((b) => {
+        const job = broadcastJobMap.get(b.jobId);
+        return {
+            ...b,
+            jobTitle: job?.title || `Job #${b.jobId}`,
+            jobSlug: job?.slug || null,
+            companyName: job?.company?.name || null,
+        };
+    });
+    const recentSubscribers = recentSubscribersRaw.map((s) => {
+        const profile = s.user?.candidate || s.user?.employer;
+        const name = profile ? `${profile.firstName || ''} ${profile.lastName || ''}`.trim() : '';
+        return {
+            id: s.id,
+            email: s.user?.email || '',
+            role: s.user?.role || '',
+            name: name || s.user?.email || 'Registered User',
+            userAgent: s.userAgent || '',
+            updatedAt: s.updatedAt,
+        };
+    });
+    const recentLiveJobs = recentJobsRaw.map((j) => ({
+        id: j.id,
+        title: j.title,
+        slug: j.slug,
+        status: j.status,
+        companyName: j.company?.name || 'Company',
+        broadcastSent: broadcastedSet.has(j.id),
+    }));
+    return {
+        totalSubscribers,
+        candidateSubscribers,
+        employerSubscribers,
+        adminSubscribers,
+        recentBroadcasts,
+        recentSubscribers,
+        recentLiveJobs,
+        settings: {
+            instantJobPushEnabled: instantSetting?.value !== 'false',
+            autoApproveJobs: autoApproveSetting?.value === 'true',
+        },
+    };
 }
 //# sourceMappingURL=push.service.js.map

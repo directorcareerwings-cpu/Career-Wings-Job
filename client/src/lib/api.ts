@@ -447,10 +447,17 @@ export const adminAPI = {
     api.delete(`/admin/candidates/${candidateId}/education/${educationId}`),
   updateCandidateEducationAndDegree: (candidateId: string, data: { educationLevel?: string; highestDegree?: string }) =>
     api.put(`/admin/candidates/${candidateId}/education-degree`, data),
-  // Notifications
+  // Notifications & Settings
   sendNotification: (data: Record<string, unknown>) =>
     api.post('/admin/notifications', data),
   getPushStats: () => api.get('/admin/push/stats'),
+  triggerJobPush: (jobId: string, force = true) =>
+    api.post(`/admin/push/job/${jobId}`, { force }),
+  getSettings: () => api.get('/admin/settings'),
+  updateSetting: (
+    key: string,
+    data: { value: string; label?: string; group?: string; type?: string }
+  ) => api.put(`/admin/settings/${key}`, data),
   // CMS
   getCMSSettings: () => api.get('/admin/cms'),
   updateCMSSettings: (data: Record<string, unknown>) =>
@@ -519,6 +526,17 @@ export const publicAPI = {
   getCoolPlaces: () => api.get('/cool-places'),
   getSettings: () => api.get('/settings'),
   getEducationMaster: () => api.get('/education-master'),
+}
+
+// ─── Universal Web Push API (All Authenticated Roles) ─────────────────────────
+export const pushAPI = {
+  getVapidPublicKey: () => api.get('/push/vapid-public-key'),
+  getStatus: () => api.get('/push/status'),
+  subscribe: (subscription: PushSubscriptionJSON) =>
+    api.post('/push/subscribe', { subscription }),
+  unsubscribe: (endpoint?: string) =>
+    api.post('/push/unsubscribe', { endpoint }),
+  sendTest: () => api.post('/push/test'),
 }
 
 // ─── Payments API ─────────────────────────────────────────────────────────────

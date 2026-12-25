@@ -799,6 +799,7 @@ router.get('/reports/registrations', admin_controller_1.getRegistrationReport);
 // Notifications & Broadcast
 router.post('/notifications', admin_controller_1.broadcastNotification);
 router.get('/push/stats', admin_controller_1.getAdminPushStatsHandler);
+router.post('/push/job/:jobId', admin_controller_1.triggerAdminJobPushHandler);
 // Applications overview
 router.get('/applications', async (req, res, next) => {
     try {

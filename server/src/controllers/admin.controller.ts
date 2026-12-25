@@ -459,6 +459,7 @@ export const toggleFeatureJob = async (req: AuthenticatedRequest, res: Response,
       data: { isFeatured: !job.isFeatured, status: !job.isFeatured ? 'FEATURED' : 'PUBLISHED' },
     });
     await onJobPublished(job.id).catch(() => {});
+    void notifyRegisteredCandidatesOfNewJob(job.id);
     sendSuccess(res, null, `Job ${job.isFeatured ? 'unfeatured' : 'featured'}`);
   } catch (error) { next(error); }
 };
@@ -1316,6 +1317,27 @@ export const getAdminPushStatsHandler = async (_req: Request, res: Response, nex
   try {
     const stats = await getPushBroadcastStats();
     sendSuccess(res, stats);
+  } catch (error) { next(error); }
+};
+
+export const triggerAdminJobPushHandler = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const job = await prisma.job.findUnique({
+      where: { id: req.params.jobId },
+      select: { id: true, title: true, slug: true, status: true, deletedAt: true },
+    });
+    if (!job || job.deletedAt) throw new AppError('Job not found', 404);
+    if (job.status !== 'PUBLISHED' && job.status !== 'FEATURED') {
+      throw new AppError('Only published or featured live jobs can be pushed to candidates.', 400);
+    }
+
+    const force = req.body?.force !== false;
+    const result = await notifyRegisteredCandidatesOfNewJob(job.id, { force });
+    sendSuccess(
+      res,
+      { ...result, jobId: job.id, jobTitle: job.title, jobSlug: job.slug },
+      `Dispatched alerts for "${job.title}": ${result.inAppSent} in-app, ${result.pushSent} push sent.`
+    );
   } catch (error) { next(error); }
 };
 

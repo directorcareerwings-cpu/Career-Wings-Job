@@ -687,6 +687,9 @@ export const toggleJobFeatured = async (req: AuthenticatedRequest, res: Response
       }
 
       invalidatePublicJobCaches();
+      if (updatedJob.status === 'PUBLISHED' || updatedJob.status === 'FEATURED') {
+        void notifyRegisteredCandidatesOfNewJob(updatedJob.id);
+      }
       const updatedQuota = await getEmployerFeaturedJobQuota(req.user!.id, employer.id);
       sendSuccess(res, { job: updatedJob, quota: updatedQuota }, 'Job is now Featured on homepage and top of search!');
     } else {
@@ -703,6 +706,9 @@ export const toggleJobFeatured = async (req: AuthenticatedRequest, res: Response
       }
 
       invalidatePublicJobCaches();
+      if (updatedJob.status === 'PUBLISHED' || updatedJob.status === 'FEATURED') {
+        void notifyRegisteredCandidatesOfNewJob(updatedJob.id);
+      }
       const updatedQuota = await getEmployerFeaturedJobQuota(req.user!.id, employer.id);
       sendSuccess(res, { job: updatedJob, quota: updatedQuota }, 'Job unfeatured. 1 slot freed up in your package.');
     }

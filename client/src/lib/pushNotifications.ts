@@ -1,4 +1,4 @@
-import api, { candidateAPI } from './api'
+import { pushAPI } from './api'
 
 export type PushPermissionState = NotificationPermission | 'unsupported'
 
@@ -69,14 +69,14 @@ async function getServiceWorkerRegistration(): Promise<ServiceWorkerRegistration
 
 async function fetchVapidPublicKey(): Promise<string> {
   try {
-    const statusRes = await candidateAPI.getPushStatus()
+    const statusRes = await pushAPI.getStatus()
     const key = statusRes.data?.data?.publicKey
     if (key) return key
   } catch {
     // Fallback to public endpoint
   }
 
-  const publicRes = await api.get('/push/vapid-public-key')
+  const publicRes = await pushAPI.getVapidPublicKey()
   return publicRes.data?.data?.publicKey || ''
 }
 
@@ -148,7 +148,7 @@ export async function subscribeBrowserToPush(
     })
   }
 
-  await candidateAPI.subscribePush(subscription.toJSON())
+  await pushAPI.subscribe(subscription.toJSON())
   return { subscribed: true, permission: 'granted' }
 }
 
@@ -178,7 +178,7 @@ export async function unsubscribeBrowserFromPush(): Promise<boolean> {
       }
     }
   }
-  await candidateAPI.unsubscribePush(endpoint)
+  await pushAPI.unsubscribe(endpoint)
   return true
 }
 
@@ -186,5 +186,5 @@ export async function sendTestPushNotification() {
   if (Notification.permission === 'granted') {
     await subscribeBrowserToPush(false).catch(() => null)
   }
-  return candidateAPI.sendTestPush()
+  return pushAPI.sendTest()
 }

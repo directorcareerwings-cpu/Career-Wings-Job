@@ -8,6 +8,7 @@ import ProtectedRoute from '@/components/layout/ProtectedRoute'
 import { LoadingSpinner } from '@/components/ui/Spinner'
 import MobileNav from '@/components/layout/MobileNav'
 import { SEOMeta } from '@/components/seo/SEOMeta'
+import { GlobalCandidatePushPrompt } from '@/components/candidate/PushNotificationBanner'
 
 // ─── Lazy-loaded pages ──────────────────────────────────────────────────────
 
@@ -238,6 +239,7 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Routes>
       <MobileNav />
+      <GlobalCandidatePushPrompt />
     </Suspense>
   )
 }

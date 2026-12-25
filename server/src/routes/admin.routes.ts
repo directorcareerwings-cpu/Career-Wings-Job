@@ -58,6 +58,7 @@ import {
   getRegistrationReport,
   broadcastNotification,
   getAdminPushStatsHandler,
+  triggerAdminJobPushHandler,
   getAdminCoolPlaces,
   createCoolPlace,
   updateCoolPlace,
@@ -903,6 +904,7 @@ router.get('/reports/registrations', getRegistrationReport);
 // Notifications & Broadcast
 router.post('/notifications', broadcastNotification);
 router.get('/push/stats', getAdminPushStatsHandler);
+router.post('/push/job/:jobId', triggerAdminJobPushHandler);
 
 // Applications overview
 router.get('/applications', async (req: Request, res: Response, next: NextFunction) => {

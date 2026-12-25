@@ -647,6 +647,9 @@ const toggleJobFeatured = async (req, res, next) => {
                 await (0, subscription_service_1.syncFeaturedJobSlot)(req.user.id, job.id, 'CONSUME').catch(console.error);
             }
             (0, seo_service_1.invalidatePublicJobCaches)();
+            if (updatedJob.status === 'PUBLISHED' || updatedJob.status === 'FEATURED') {
+                void (0, push_service_1.notifyRegisteredCandidatesOfNewJob)(updatedJob.id);
+            }
             const updatedQuota = await (0, exports.getEmployerFeaturedJobQuota)(req.user.id, employer.id);
             (0, response_1.sendSuccess)(res, { job: updatedJob, quota: updatedQuota }, 'Job is now Featured on homepage and top of search!');
         }
@@ -662,6 +665,9 @@ const toggleJobFeatured = async (req, res, next) => {
                 await (0, subscription_service_1.syncFeaturedJobSlot)(req.user.id, job.id, 'RELEASE').catch(console.error);
             }
             (0, seo_service_1.invalidatePublicJobCaches)();
+            if (updatedJob.status === 'PUBLISHED' || updatedJob.status === 'FEATURED') {
+                void (0, push_service_1.notifyRegisteredCandidatesOfNewJob)(updatedJob.id);
+            }
             const updatedQuota = await (0, exports.getEmployerFeaturedJobQuota)(req.user.id, employer.id);
             (0, response_1.sendSuccess)(res, { job: updatedJob, quota: updatedQuota }, 'Job unfeatured. 1 slot freed up in your package.');
         }

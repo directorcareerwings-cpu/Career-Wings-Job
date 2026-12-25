@@ -18,6 +18,13 @@ import {
   getPublicEducationMaster,
   getVapidPublicKey,
 } from '../controllers/public.controller';
+import {
+  getPushStatusHandler,
+  subscribePushHandler,
+  unsubscribePushHandler,
+  sendTestPushHandler,
+} from '../controllers/candidate.controller';
+import { authenticateToken } from '../middleware/auth';
 
 const router = Router();
 
@@ -39,5 +46,9 @@ router.get('/sitemap.xml', getSitemap);
 router.get('/robots.txt', getRobots);
 router.get('/cool-places', getPublicCoolPlaces);
 router.get('/push/vapid-public-key', getVapidPublicKey);
+router.get('/push/status', authenticateToken, getPushStatusHandler);
+router.post('/push/subscribe', authenticateToken, subscribePushHandler);
+router.post('/push/unsubscribe', authenticateToken, unsubscribePushHandler);
+router.post('/push/test', authenticateToken, sendTestPushHandler);
 
 export default router;
